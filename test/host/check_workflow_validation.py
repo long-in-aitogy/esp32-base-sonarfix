@@ -1,9 +1,10 @@
 """Invalid workflow requests must not stop transport or write the receiver."""
 from pathlib import Path
+from host_coverage import backend_source
 import subprocess
 import tempfile
 root = Path(__file__).resolve().parents[2]
-source = (root / 'src/functions/backend/Backend_Agent_Workflows.cpp').read_text()
+source = backend_source((root / 'src/functions/backend/Backend_Agent_Workflows.cpp'))
 methods = [source[source.index('namespace\n{\n    bool missingAutoNearestPosition('):source.index('bool BackendAgent::runAutoBaseWorkflow(')]]
 for name, next_state in [('runAutoBaseWorkflow', 'auto_setup_rover'), ('runReferenceCheckWorkflow', 'reference_check_rover')]:
     start = source.index('bool BackendAgent::' + name + '(')
@@ -23,6 +24,8 @@ struct Snapshot { uint32_t lastGgaMs; double latitude, longitude; };
 Snapshot getGnssTelemetrySnapshot() { return {}; }
 double coordinateNumber(JsonVariantConst value) { return value.isNull() ? NAN : value.as<double>(); }
 struct BackendAgent {
+    struct AutoBaseConfig {};
+    struct ReferenceCheckConfig {};
     String baseStartupState_;
     void markStatusDirty() {}
     String baseConfig_ = R"({"base_setup_method":"SURVEY_IN","survey_in_duration":1800})";
@@ -41,8 +44,8 @@ struct BackendAgent {
     bool saveStatePreferences() { ++saved; return true; }
     void publishConfigState(const char *) {}
     bool restoreAutoBaseAfterReview(JsonDocument &);
-    bool prepareAutoBaseSnapshot(JsonDocument &);
-    bool waitForAutoNearestPosition(uint32_t);
+    bool prepareAutoBaseSnapshot(JsonDocument &) const;
+    bool waitForAutoNearestPosition(uint32_t) const;
     bool startSurveyInFallback(JsonObject, JsonDocument &, const String &, const String &, String &);
     void finishAutoBaseWorkflow(JsonDocument &, bool, const String &, bool, bool, const String &);
     bool runAutoBaseWorkflow(JsonObject);

@@ -1,11 +1,11 @@
 """Check Rover GGA waiting after the receiver has confirmed its mode."""
 from pathlib import Path
 import tempfile
-from host_coverage import compile_cpp, mapped, run_cpp
+from host_coverage import backend_source, compile_cpp, mapped, run_cpp
 
 root = Path(__file__).resolve().parents[2]
 source_path = root / 'src/functions/backend/Backend_Agent_Workflows.cpp'
-source = source_path.read_text()
+source = backend_source(source_path)
 method = source[source.index('bool BackendAgent::waitForRoverGga('):source.index('bool BackendAgent::configureUbloxRover(')]
 harness = r'''
 #include <Arduino.h>
@@ -16,7 +16,7 @@ uint32_t millis() { return now; }
 unsigned pdMS_TO_TICKS(unsigned ms) { return ms; }
 struct Snapshot { uint32_t lastGgaMs = 0; std::array<char, 8> lastGga = {}; };
 Snapshot getGnssTelemetrySnapshot() { Snapshot s; if (ggaAt && now >= ggaAt) s.lastGgaMs = ggaAt; return s; }
-struct BackendAgent { bool workflowCancelRequested_ = false; bool waitForRoverGga(uint32_t); };
+struct BackendAgent { bool workflowCancelRequested_ = false; bool waitForRoverGga(uint32_t) const; };
 BackendAgent *active;
 void vTaskDelay(unsigned ms) { now += ms; if (cancelAt && now >= cancelAt) active->workflowCancelRequested_ = true; }
 '''

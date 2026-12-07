@@ -1,10 +1,11 @@
 """Reject malformed command batches before UART writes and detect partial writes."""
 from pathlib import Path
+from host_coverage import backend_source
 import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-source = (root / 'src/functions/backend/Backend_Agent_Commands.cpp').read_text()
+source = backend_source((root / 'src/functions/backend/Backend_Agent_Commands.cpp'))
 method = source[source.index('static bool validateRawCommands('):source.index('void BackendAgent::handleCommand(')]
 codec = (root / 'src/functions/backend/Backend_Agent_Codec.cpp').read_text()
 codec = codec[codec.index('    int base64Value('):codec.index('    String licenseCodeFromBase(')]
@@ -15,7 +16,7 @@ harness = r'''
 #include <cassert>
 #include <cstring>
 constexpr int GNSS_UNICORE_PORT = 0, MUTEX_TIMEOUT_MS = 100, pdTRUE = 1;
-int rtcmBufferMutex = 1, releases = 0, writes = 0;
+int &rtcmBufferMutex() { static int mutex = 1; return mutex; } int releases = 0, writes = 0;
 bool shortWrite = false, busy = false, unicoreOk = true;
 int pdMS_TO_TICKS(int n) { return n; }
 int xSemaphoreTake(int, int) { return !busy; }

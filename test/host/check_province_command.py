@@ -1,17 +1,17 @@
 """Province overrides require review and Fixed LLA, as in geodetic."""
 from pathlib import Path
 import tempfile
-from host_coverage import compile_cpp, mapped, run_cpp
+from host_coverage import backend_source, compile_cpp, mapped, run_cpp
 
 root = Path(__file__).resolve().parents[2]
 source_path = root / 'src/functions/backend/Backend_Agent_Commands.cpp'
-source = source_path.read_text()
+source = backend_source(source_path)
 method = source[source.index('bool BackendAgent::executeProvinceCommand('):source.index('bool BackendAgent::executeBasicCommand(')]
 harness = r'''
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <cassert>
-struct BackendAgent { bool executeProvinceCommand(JsonObject, String &, String &); };
+struct BackendAgent { bool executeProvinceCommand(JsonObject, String &, String &) const; };
 '''
 checks = r'''
 int main() {

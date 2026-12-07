@@ -1,10 +1,11 @@
 """Validate the actual u-blox retry probe against complete and malformed MON-VER replies."""
 from pathlib import Path
+from host_coverage import backend_source
 import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-source = (root / 'src/functions/backend/Backend_Agent.cpp').read_text()
+source = backend_source((root / 'src/functions/backend/Backend_Agent.cpp'))
 probe = source[source.index('bool BackendAgent::probeUblox('):source.index('bool BackendAgent::probePassiveUblox(')]
 harness = r'''
 #include <Arduino.h>
@@ -22,7 +23,7 @@ struct Stream {
     int read() { auto value = incoming.front(); incoming.pop_front(); return value; }
     size_t write(const uint8_t *, size_t size) { incoming.insert(incoming.end(), reply.begin(), reply.end()); return size; }
 };
-struct BackendAgent { bool probeUblox(Stream &); };
+struct BackendAgent { bool probeUblox(Stream &) const; };
 '''
 checks = r'''
 int main() {

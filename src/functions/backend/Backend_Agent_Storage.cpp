@@ -6,15 +6,22 @@
 #include <nvs.h>
 #include <esp_err.h>
 
-extern Preferences prefs;
 using namespace BackendAgentInternal;
 
 namespace BackendAgentInternal
 {
     constexpr char BACKEND_PREFS_NAMESPACE[] = "backend";
     constexpr char BACKEND_PREFS_PARTITION[] = "agent_state";
-    Preferences backendPrefs;
-    bool useDedicatedBackendPrefs = false;
+    Preferences &backendPrefs()
+    {
+        static Preferences store;
+        return store;
+    }
+    bool &useDedicatedBackendPrefs()
+    {
+        static bool enabled = false;
+        return enabled;
+    }
 
     String restoreWorkflowProgress(const String &saved)
     {
@@ -53,52 +60,52 @@ namespace BackendAgentInternal
 
     const char *backendPreferencesPartition()
     {
-        return useDedicatedBackendPrefs ? BACKEND_PREFS_PARTITION : "nvs";
+        return useDedicatedBackendPrefs() ? BACKEND_PREFS_PARTITION : "nvs";
     }
 
     Preferences &backendPreferences()
     {
-        return useDedicatedBackendPrefs ? backendPrefs : prefs;
+        return useDedicatedBackendPrefs() ? backendPrefs() : appPrefs();
     }
 
     bool beginBackendPreferences(bool readOnly)
     {
-        return useDedicatedBackendPrefs
-                   ? backendPrefs.begin(BACKEND_PREFS_NAMESPACE, readOnly, BACKEND_PREFS_PARTITION)
-                   : prefs.begin("myPrefs", readOnly);
+        return useDedicatedBackendPrefs()
+                   ? backendPrefs().begin(BACKEND_PREFS_NAMESPACE, readOnly, BACKEND_PREFS_PARTITION)
+                   : appPrefs().begin("myPrefs", readOnly);
     }
 
     bool migrateBackendPreferences()
     {
-        if (!backendPrefs.begin(BACKEND_PREFS_NAMESPACE, false, BACKEND_PREFS_PARTITION))
+        if (!backendPrefs().begin(BACKEND_PREFS_NAMESPACE, false, BACKEND_PREFS_PARTITION))
         {
             return false;
         }
-        const auto alreadyMigrated = backendPrefs.isKey("MIGRATED");
-        backendPrefs.end();
+        const auto alreadyMigrated = backendPrefs().isKey("MIGRATED");
+        backendPrefs().end();
         if (alreadyMigrated)
             return true;
 
-        if (!prefs.begin("myPrefs", true))
+        if (!appPrefs().begin("myPrefs", true))
             return false;
-        if (!backendPrefs.begin(BACKEND_PREFS_NAMESPACE, false, BACKEND_PREFS_PARTITION))
+        if (!backendPrefs().begin(BACKEND_PREFS_NAMESPACE, false, BACKEND_PREFS_PARTITION))
         {
-            prefs.end();
+            appPrefs().end();
             return false;
         }
 
         auto copyString = [](const char *key)
         {
-            if (!prefs.isKey(key))
+            if (!appPrefs().isKey(key))
                 return true;
-            const auto value = prefs.getString(key);
-            return backendPrefs.putString(key, value) == value.length();
+            const auto value = appPrefs().getString(key);
+            return backendPrefs().putString(key, value) == value.length();
         };
         auto copyBool = [](const char *key)
         {
-            if (!prefs.isKey(key))
+            if (!appPrefs().isKey(key))
                 return true;
-            return backendPrefs.putBool(key, prefs.getBool(key)) == 1;
+            return backendPrefs().putBool(key, appPrefs().getBool(key)) == 1;
         };
 
         auto migrated = true;
@@ -107,9 +114,9 @@ namespace BackendAgentInternal
         migrated &= copyString("SENSOR_TYPE");
         migrated &= copyBool("PROVISIONED");
         migrated &= copyBool("REMOTE_LOCK");
-        if (prefs.isKey("LOCK_SERVERS"))
+        if (appPrefs().isKey("LOCK_SERVERS"))
         {
-            migrated &= backendPrefs.putUChar("LOCK_SERVERS", prefs.getUChar("LOCK_SERVERS")) == 1;
+            migrated &= backendPrefs().putUChar("LOCK_SERVERS", appPrefs().getUChar("LOCK_SERVERS")) == 1;
         }
         migrated &= copyString("BASE_JSON");
         migrated &= copyString("SERVICE_JSON");
@@ -118,9 +125,9 @@ namespace BackendAgentInternal
         migrated &= copyString("PROGRESS_JSON");
         migrated &= copyString("SURVEY_RESULT");
         if (migrated)
-            migrated = backendPrefs.putBool("MIGRATED", true) == 1;
-        prefs.end();
-        backendPrefs.end();
+            migrated = backendPrefs().putBool("MIGRATED", true) == 1;
+        appPrefs().end();
+        backendPrefs().end();
         Serial.printf("[BACKEND][NVS] Migrasi state sang agent_state: %s.\n",
                       migrated ? "THANH CONG" : "THAT BAI");
         return migrated;
@@ -128,28 +135,28 @@ namespace BackendAgentInternal
 
     String readPreference(const char *key, const String &fallback)
     {
-        prefs.begin("myPrefs", true);
-        const auto value = prefs.isKey(key) ? prefs.getString(key) : fallback;
-        prefs.end();
+        appPrefs().begin("myPrefs", true);
+        const auto value = appPrefs().isKey(key) ? appPrefs().getString(key) : fallback;
+        appPrefs().end();
         return value;
     }
 
 } // namespace BackendAgentInternal
 
-void BackendAgent::loadPreferences()
+void BackendAgentStorage::loadPreferences()
 {
-    useDedicatedBackendPrefs = migrateBackendPreferences();
+    useDedicatedBackendPrefs() = migrateBackendPreferences();
     if (!beginBackendPreferences(true))
     {
-        useDedicatedBackendPrefs = false;
-        prefs.begin("myPrefs", true);
+        useDedicatedBackendPrefs() = false;
+        appPrefs().begin("myPrefs", true);
         Serial.println("[BACKEND][NVS] Khong mo duoc agent_state; dung NVS cu.");
     }
     Preferences &statePrefs = backendPreferences();
 
-    serialNumber_ = statePrefs.getString("DEVICE_SERIAL", String());
+    owner_->serialNumber_ = statePrefs.getString("DEVICE_SERIAL", String());
     auto serialNeedsSave = false;
-    if (serialNumber_.isEmpty())
+    if (owner_->serialNumber_.isEmpty())
     {
         uint64_t mac = 0;
 #if !defined(NATIVE_BUILD)
@@ -158,78 +165,78 @@ void BackendAgent::loadPreferences()
         std::array<char, 24> generated = {};
         snprintf(generated.data(), generated.size(), "esp_%012llX",
                  mac & 0xFFFFFFFFFFFFULL);
-        serialNumber_ = String(generated.data());
+        owner_->serialNumber_ = String(generated.data());
         serialNeedsSave = true;
     }
-    else if (serialNumber_.startsWith("LP_"))
+    else if (owner_->serialNumber_.startsWith("LP_"))
     {
         // Replace the legacy LP_ prefix while preserving the device identifier suffix.
-        serialNumber_ = String("esp_") + serialNumber_.substring(3);
+        owner_->serialNumber_ = String("esp_") + owner_->serialNumber_.substring(3);
         serialNeedsSave = true;
     }
 
-    deviceName_ = statePrefs.getString("DEVICE_NAME", "ESP32-GNSS");
-    sensorType_ = statePrefs.getString("SENSOR_TYPE", "UNKNOWN");
-    provisioned_ = statePrefs.getBool("PROVISIONED", false);
-    stationLock_.restore(statePrefs.getBool("REMOTE_LOCK", false),
+    owner_->deviceName_ = statePrefs.getString("DEVICE_NAME", "ESP32-GNSS");
+    owner_->sensorType_ = statePrefs.getString("SENSOR_TYPE", "UNKNOWN");
+    owner_->provisioned_ = statePrefs.getBool("PROVISIONED", false);
+    owner_->stationLock_.restore(statePrefs.getBool("REMOTE_LOCK", false),
                          statePrefs.getUChar("LOCK_SERVERS", 0));
-    baseConfig_ = statePrefs.getString("BASE_JSON", "{}");
+    owner_->baseConfig_ = statePrefs.getString("BASE_JSON", "{}");
     DynamicJsonDocument storedBase(CONFIG_DOCUMENT_SIZE);
     bool baseAccuracyChanged = false;
-    if (deserializeJson(storedBase, baseConfig_) == DeserializationError::Ok && storedBase.is<JsonObject>())
+    if (deserializeJson(storedBase, owner_->baseConfig_) == DeserializationError::Ok && storedBase.is<JsonObject>())
     {
         baseAccuracyChanged = enforceBaseAccuracy(storedBase.as<JsonObject>());
         if (baseAccuracyChanged && !storedBase.overflowed())
         {
-            baseConfig_.clear();
-            serializeJson(storedBase, baseConfig_);
+            owner_->baseConfig_.clear();
+            serializeJson(storedBase, owner_->baseConfig_);
         }
         else if (storedBase.overflowed())
             baseAccuracyChanged = false;
     }
-    serviceConfig_ = statePrefs.getString("SERVICE_JSON", "{}");
-    licenseToken_ = statePrefs.getString("LICENSE_KEY", "");
-    lastCommandResult_ = statePrefs.getString("CMD_RESULT", "{}");
-    autoBaseProgress_ = restoreWorkflowProgress(statePrefs.getString("PROGRESS_JSON", "{}"));
-    surveyInResult_ = statePrefs.isKey("SURVEY_RESULT") ? statePrefs.getString("SURVEY_RESULT") : "{}";
+    owner_->serviceConfig_ = statePrefs.getString("SERVICE_JSON", "{}");
+    owner_->licenseToken_ = statePrefs.getString("LICENSE_KEY", "");
+    owner_->lastCommandResult_ = statePrefs.getString("CMD_RESULT", "{}");
+    owner_->autoBaseProgress_ = restoreWorkflowProgress(statePrefs.getString("PROGRESS_JSON", "{}"));
+    owner_->surveyInResult_ = statePrefs.isKey("SURVEY_RESULT") ? statePrefs.getString("SURVEY_RESULT") : "{}";
     statePrefs.end();
     if (baseAccuracyChanged)
     {
         const bool opened = beginBackendPreferences(false);
-        const bool saved = opened && backendPreferences().putString("BASE_JSON", baseConfig_) == baseConfig_.length();
+        const bool saved = opened && backendPreferences().putString("BASE_JSON", owner_->baseConfig_) == owner_->baseConfig_.length();
         if (opened)
             backendPreferences().end();
         if (!saved)
             Serial.println("[BACKEND][NVS] Could not save Base accuracy.");
     }
-    prefs.begin("myPrefs", true);
-    const auto bootCounter = static_cast<uint32_t>(prefs.getInt("RSTRT_COUNT", 0));
-    prefs.end();
+    appPrefs().begin("myPrefs", true);
+    const auto bootCounter = static_cast<uint32_t>(appPrefs().getInt("RSTRT_COUNT", 0));
+    appPrefs().end();
     if (serialNeedsSave)
     {
         const auto opened = beginBackendPreferences(false);
-        const auto saved = opened && backendPreferences().putString("DEVICE_SERIAL", serialNumber_) == serialNumber_.length();
+        const auto saved = opened && backendPreferences().putString("DEVICE_SERIAL", owner_->serialNumber_) == owner_->serialNumber_.length();
         if (opened)
             backendPreferences().end();
-        Serial.printf("[BACKEND] Serial %s: %s\n", serialNumber_.c_str(), saved ? "da luu NVS" : "LOI luu NVS");
+        Serial.printf("[BACKEND] Serial %s: %s\n", owner_->serialNumber_.c_str(), saved ? "da luu NVS" : "LOI luu NVS");
     }
-    licenseValid_ = licenseMatchesSerial(serialNumber_, licenseToken_);
-    Serial.printf("[BACKEND] Device Serial: %s\n", serialNumber_.c_str());
+    owner_->licenseValid_ = licenseMatchesSerial(owner_->serialNumber_, owner_->licenseToken_);
+    Serial.printf("[BACKEND] Device Serial: %s\n", owner_->serialNumber_.c_str());
     Serial.printf("[BACKEND][LICENSE] NVS: %s; kiem tra: %s\n",
-                  licenseToken_.isEmpty() ? "chua co key" : "da co key",
-                  licenseValid_ ? "HOP LE" : "KHONG HOP LE");
+                  owner_->licenseToken_.isEmpty() ? "chua co key" : "da co key",
+                  owner_->licenseValid_ ? "HOP LE" : "KHONG HOP LE");
 
     std::array<char, 40> bootId = {};
-    snprintf(bootId.data(), bootId.size(), "%s-%08lx", serialNumber_.c_str(),
+    snprintf(bootId.data(), bootId.size(), "%s-%08lx", owner_->serialNumber_.c_str(),
              static_cast<unsigned long>(bootCounter));
-    statusBootId_ = String(bootId.data());
-    agentState_ = normalAgentState();
+    owner_->statusBootId_ = String(bootId.data());
+    owner_->agentState_ = owner_->normalAgentState();
 }
 
-void BackendAgent::ensureDefaultServiceConfig()
+void BackendAgentStorage::ensureDefaultServiceConfig()
 {
     DynamicJsonDocument parsed(CONFIG_DOCUMENT_SIZE);
-    const auto parseError = deserializeJson(parsed, serviceConfig_);
+    const auto parseError = deserializeJson(parsed, owner_->serviceConfig_);
     if (parseError == DeserializationError::NoMemory)
     {
         Serial.println("[BACKEND][NVS] SERVICE_JSON exceeds memory capacity; keeping saved configuration.");
@@ -240,12 +247,12 @@ void BackendAgent::ensureDefaultServiceConfig()
         return;
     }
 
-    prefs.begin("myPrefs", true);
-    const auto host = prefs.getString("NTRIP_SERVER", String(NTRIP_CASTER_ADDRESS));
-    const uint16_t port = prefs.getUShort("NTRIP_PORT", NTRIP_CASTER_PORT);
-    auto mountpoint = prefs.getString("NTRIP_MPT", String(NTRIP_MOUNTPOINT));
-    const auto password = prefs.getString("NT_AUTH_BS", String(NTRIP_AUTH_BASE_STATION));
-    prefs.end();
+    appPrefs().begin("myPrefs", true);
+    const auto host = appPrefs().getString("NTRIP_SERVER", String(NTRIP_CASTER_ADDRESS));
+    const uint16_t port = appPrefs().getUShort("NTRIP_PORT", NTRIP_CASTER_PORT);
+    auto mountpoint = appPrefs().getString("NTRIP_MPT", String(NTRIP_MOUNTPOINT));
+    const auto password = appPrefs().getString("NT_AUTH_BS", String(NTRIP_AUTH_BASE_STATION));
+    appPrefs().end();
     while (mountpoint.startsWith("/"))
         mountpoint.remove(0, 1);
 
@@ -265,26 +272,25 @@ void BackendAgent::ensureDefaultServiceConfig()
     service["server2_enabled"] = false;
     service["server2_stream_on_demand"] = false;
     service["server2_stream_active"] = false;
-    serviceConfig_.clear();
-    serializeJson(defaults, serviceConfig_);
+    owner_->serviceConfig_.clear();
+    serializeJson(defaults, owner_->serviceConfig_);
     Serial.printf("[BACKEND][NVS] Default SERVICE_JSON (%u bytes): %s.\n",
-                  static_cast<unsigned>(serviceConfig_.length()),
-                  saveStatePreferences() ? "da luu" : "LOI luu");
+                  owner_->serviceConfig_.length(),
+                  owner_->saveStatePreferences() ? "da luu" : "LOI luu");
 }
 
-bool BackendAgent::saveStatePreferences()
+bool BackendAgentStorage::saveStatePreferences() const
 {
-    if (serialNumber_.isEmpty())
+    if (owner_->serialNumber_.isEmpty())
     {
         Serial.println("[BACKEND][NVS] Refusing to save state before agent identity is loaded.");
         return false;
     }
     // Persist the state snapshot with native NVS calls and one commit.
     nvs_handle_t handle;
-    const esp_err_t opened = useDedicatedBackendPrefs
+    if (const esp_err_t opened = useDedicatedBackendPrefs()
                                  ? nvs_open_from_partition(BACKEND_PREFS_PARTITION, BACKEND_PREFS_NAMESPACE, NVS_READWRITE, &handle)
-                                 : nvs_open("myPrefs", NVS_READWRITE, &handle);
-    if (opened != ESP_OK)
+                                 : nvs_open("myPrefs", NVS_READWRITE, &handle); opened != ESP_OK)
     {
         Serial.printf("[BACKEND][NVS] Open failed: %s (0x%x)\n", esp_err_to_name(opened), opened);
         return false;
@@ -298,18 +304,18 @@ bool BackendAgent::saveStatePreferences()
             saved = false;
         }
     };
-    check("DEVICE_SERIAL", nvs_set_str(handle, "DEVICE_SERIAL", serialNumber_.c_str()));
-    check("DEVICE_NAME", nvs_set_str(handle, "DEVICE_NAME", deviceName_.c_str()));
-    check("SENSOR_TYPE", nvs_set_str(handle, "SENSOR_TYPE", sensorType_.c_str()));
-    check("PROVISIONED", nvs_set_u8(handle, "PROVISIONED", provisioned_));
-    check("REMOTE_LOCK", nvs_set_u8(handle, "REMOTE_LOCK", stationLock_.all));
-    check("LOCK_SERVERS", nvs_set_u8(handle, "LOCK_SERVERS", stationLock_.servers));
-    check("BASE_JSON", nvs_set_str(handle, "BASE_JSON", baseConfig_.c_str()));
-    check("SERVICE_JSON", nvs_set_str(handle, "SERVICE_JSON", serviceConfig_.c_str()));
-    check("LICENSE_KEY", nvs_set_str(handle, "LICENSE_KEY", licenseToken_.c_str()));
-    check("CMD_RESULT", nvs_set_str(handle, "CMD_RESULT", lastCommandResult_.c_str()));
-    check("PROGRESS_JSON", nvs_set_str(handle, "PROGRESS_JSON", autoBaseProgress_.c_str()));
-    check("SURVEY_RESULT", nvs_set_str(handle, "SURVEY_RESULT", surveyInResult_.c_str()));
+    check("DEVICE_SERIAL", nvs_set_str(handle, "DEVICE_SERIAL", owner_->serialNumber_.c_str()));
+    check("DEVICE_NAME", nvs_set_str(handle, "DEVICE_NAME", owner_->deviceName_.c_str()));
+    check("SENSOR_TYPE", nvs_set_str(handle, "SENSOR_TYPE", owner_->sensorType_.c_str()));
+    check("PROVISIONED", nvs_set_u8(handle, "PROVISIONED", owner_->provisioned_));
+    check("REMOTE_LOCK", nvs_set_u8(handle, "REMOTE_LOCK", owner_->stationLock_.all));
+    check("LOCK_SERVERS", nvs_set_u8(handle, "LOCK_SERVERS", owner_->stationLock_.servers));
+    check("BASE_JSON", nvs_set_str(handle, "BASE_JSON", owner_->baseConfig_.c_str()));
+    check("SERVICE_JSON", nvs_set_str(handle, "SERVICE_JSON", owner_->serviceConfig_.c_str()));
+    check("LICENSE_KEY", nvs_set_str(handle, "LICENSE_KEY", owner_->licenseToken_.c_str()));
+    check("CMD_RESULT", nvs_set_str(handle, "CMD_RESULT", owner_->lastCommandResult_.c_str()));
+    check("PROGRESS_JSON", nvs_set_str(handle, "PROGRESS_JSON", owner_->autoBaseProgress_.c_str()));
+    check("SURVEY_RESULT", nvs_set_str(handle, "SURVEY_RESULT", owner_->surveyInResult_.c_str()));
     check("commit", nvs_commit(handle));
     nvs_close(handle);
     return saved;

@@ -1,12 +1,13 @@
 """Ensure configuration notifications retain a full, near-capacity Base or service config."""
 from pathlib import Path
+from host_coverage import backend_source
 import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-agent = (root / 'src/functions/backend/Backend_Agent.cpp').read_text()
+agent = backend_source((root / 'src/functions/backend/Backend_Agent.cpp'))
 copy = agent[agent.index('    bool copyJsonObject('):agent.index('\n} // namespace BackendAgentInternal')]
-commands = (root / 'src/functions/backend/Backend_Agent_Commands.cpp').read_text()
+commands = backend_source((root / 'src/functions/backend/Backend_Agent_Commands.cpp'))
 publish = commands[commands.index('void BackendAgent::publishConfigState('):commands.index('bool BackendAgent::applyServiceStreamCommand(')]
 harness = r'''
 #include <Arduino.h>
@@ -21,9 +22,10 @@ struct Mqtt {
     String payload; unsigned count = 0;
     bool publish(const char *, const char *value, bool) { payload = value; ++count; return true; }
 } mqtt;
+auto &mqttClient() { return mqtt; }
 struct BackendAgent {
     String serialNumber_ = "station", baseConfig_, serviceConfig_;
-    void publishConfigState(const char *);
+    void publishConfigState(const char *) const;
 };
 '''
 checks = r'''

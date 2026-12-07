@@ -1,9 +1,10 @@
 """Run local AutoNearest only after connectivity, license and lock checks."""
 from pathlib import Path
+from host_coverage import backend_source
 import subprocess
 import tempfile
 root=Path(__file__).resolve().parents[2]
-source=(root/'src/functions/backend/Backend_Agent_Startup.cpp').read_text()
+source=backend_source((root/'src/functions/backend/Backend_Agent_Startup.cpp'))
 method=source[source.index('void BackendAgent::startBootAutoBaseWhenReady('):]
 harness=r'''
 #include <Arduino.h>
@@ -14,7 +15,8 @@ constexpr int WL_CONNECTED=3;
 bool gsm=false, connected=false;
 bool isGsmConnection() { return gsm; }
 struct { bool isGprsConnected() { return connected; } } modem;
-struct { int status() { return connected ? WL_CONNECTED : 0; } } WiFi;
+auto &getModem() { return modem; }
+struct WiFiClass { static int status() { return connected ? WL_CONNECTED : 0; } };
 struct BackendAgent {
     String baseStartupState_="awaiting_auto_base",baseStartupError_,statusBootId_="boot";
     struct { bool all=false; } stationLock_;

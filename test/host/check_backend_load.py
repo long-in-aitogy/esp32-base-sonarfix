@@ -1,11 +1,11 @@
 """Exercise migration and loading the saved Base configuration together."""
 from pathlib import Path
 import tempfile
-from host_coverage import compile_cpp, mapped, run_cpp
+from host_coverage import backend_source, compile_cpp, mapped, run_cpp
 
 root = Path(__file__).resolve().parents[2]
 source_path = root / 'src/functions/backend/Backend_Agent_Storage.cpp'
-source = source_path.read_text()
+source = backend_source(source_path)
 internal = source[source.index('namespace BackendAgentInternal\n{'):source.index('} // namespace BackendAgentInternal') + len('} // namespace BackendAgentInternal')]
 load = source[source.index('void BackendAgent::loadPreferences()'):source.index('void BackendAgent::ensureDefaultServiceConfig()')]
 shim = (root / 'test/host/Arduino.h').read_text().replace('    bool isEmpty()', '    bool startsWith(const char *text) const { return find(text) == 0; }\n    String substring(size_t pos) const { return substr(pos); }\n    bool isEmpty()')
@@ -42,6 +42,7 @@ struct Preferences {
     size_t putUChar(const char *key, uint8_t value) { return putString(key, String(unsigned(value))) ? 1 : 0; }
     int getInt(const char *key, int fallback = 0) { return isKey(key) ? std::stoi(stores[space][key]) : fallback; }
 } prefs;
+auto &appPrefs() { return prefs; }
 constexpr int CONFIG_DOCUMENT_SIZE = 4096, PROGRESS_DOCUMENT_SIZE = 8192;
 namespace GnssCmdBuilder { constexpr float BASE_ACCURACY_METERS = 5; }
 namespace BackendAgentInternal {

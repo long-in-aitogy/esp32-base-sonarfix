@@ -1,10 +1,11 @@
 """Backend restart paths close transports after status and reset work."""
 from pathlib import Path
+from host_coverage import backend_source
 import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-source = (root / 'src/functions/backend/Backend_Agent_Commands.cpp').read_text()
+source = backend_source((root / 'src/functions/backend/Backend_Agent_Commands.cpp'))
 finish = source[source.index('void BackendAgent::finishCommand('):source.index('void BackendAgent::executeCommand(')]
 entry_start = source.index('void BackendAgent::executeCommand(')
 entry = source[entry_start:source.index('    String error;', entry_start)] + '}\n'
@@ -21,6 +22,7 @@ void delay(int) {}
 void shutdownTcpTransportBeforeRestart() { events += 'T'; }
 struct { void restart() { events += 'R'; throw 1; } } ESP;
 struct Preferences { void begin(const char *, bool) {} void clear() { events += 'C'; } void end() {} } prefs, backend;
+Preferences &appPrefs() { return prefs; }
 bool beginBackendPreferences(bool) { return true; }
 Preferences &backendPreferences() { return backend; }
 struct BackendAgent {

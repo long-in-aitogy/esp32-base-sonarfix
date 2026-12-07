@@ -1,9 +1,10 @@
 """An oversized saved service configuration must not be replaced at boot."""
 from pathlib import Path
+from host_coverage import backend_source
 import subprocess
 import tempfile
 root = Path(__file__).resolve().parents[2]
-source = (root / 'src/functions/backend/Backend_Agent_Storage.cpp').read_text()
+source = backend_source((root / 'src/functions/backend/Backend_Agent_Storage.cpp'))
 method = source[source.index('void BackendAgent::ensureDefaultServiceConfig()'):source.index('bool BackendAgent::saveStatePreferences()')]
 shim = (root / 'test/host/Arduino.h').read_text().replace('#pragma once', '')
 shim = shim.replace('    void trim()', '    bool startsWith(const char *s) const { return find(s) == 0; }\n    void remove(size_t p, size_t n) { erase(p, n); }\n    void trim()')
@@ -18,6 +19,7 @@ struct Preferences {
     String getString(const char *, const String &fallback) { return fallback; }
     uint16_t getUShort(const char *, uint16_t fallback) { return fallback; }
 } prefs;
+Preferences &appPrefs() { return prefs; }
 struct BackendAgent {
     String serviceConfig_ = "{}"; int saves = 0;
     bool saveStatePreferences() { ++saves; return true; }

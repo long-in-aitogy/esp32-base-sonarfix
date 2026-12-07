@@ -2,10 +2,10 @@
 from pathlib import Path
 import subprocess
 import tempfile
-from host_coverage import compile_cpp, mapped, run_cpp
+from host_coverage import backend_source, compile_cpp, mapped, run_cpp
 
 root = Path(__file__).resolve().parents[2]
-source = (root / 'src/functions/backend/Backend_Agent.cpp').read_text()
+source = backend_source((root / 'src/functions/backend/Backend_Agent.cpp'))
 packets = source[source.index('    constexpr size_t MAX_NMEA_PACKET'):source.index('    String epochString()')]
 methods = source[source.index('void BackendAgent::enqueueNmea('):source.index('void BackendAgent::setupWebsocket(')]
 harness = r'''
@@ -41,6 +41,7 @@ struct Mqtt {
         return true;
     }
 } mqtt;
+auto &mqttClient() { return mqtt; }
 struct Socket {
     bool up = false, accept = true; std::vector<String> delivered;
     bool sendText(const String &s) { if (!accept) return false; delivered.push_back(s); return true; }
@@ -53,7 +54,7 @@ struct BackendAgent {
     bool websocketConnected() const { return websocket_->up; }
     String rawDataTopic() const { return "raw"; }
     void enqueueNmea(const uint8_t *, size_t);
-    void enqueueRtcm(const uint8_t *, size_t);
+    void enqueueRtcm(const uint8_t *, size_t) const;
     void drainDataQueues();
 };
 '''
