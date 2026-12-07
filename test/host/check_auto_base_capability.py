@@ -1,10 +1,10 @@
 """Verify advertised GNSS and Auto Base capabilities."""
 from pathlib import Path
-from host_coverage import backend_agent_legacy_source
+from host_coverage import backend_source
 import subprocess
 import tempfile
 root=Path(__file__).resolve().parents[2]
-source=backend_agent_legacy_source((root/'src/functions/backend/Backend_Agent_Status.cpp').read_text())
+source=backend_source((root/'src/functions/backend/Backend_Agent_Status.cpp'))
 a=source.index('void BackendAgent::appendSystemInfo('); b=source.index('\nvoid BackendAgent::appendStartupInfo(',a)
 method=source[a:b]
 harness=r'''

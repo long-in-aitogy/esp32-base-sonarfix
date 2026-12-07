@@ -78,7 +78,7 @@ namespace
     }
 }
 
-bool BackendAgent::buildStartupCommands(JsonObjectConst base,
+bool BackendAgentStartup::buildStartupCommands(JsonObjectConst base,
                                         GnssCmdBuilder::GnssSensorType detected,
                                         bool restoreFixed,
                                         GnssCmdBuilder::CommandList &commands,
@@ -98,9 +98,9 @@ bool BackendAgent::buildStartupCommands(JsonObjectConst base,
             error = "Saved Survey-In parameters are invalid";
             return false;
         }
-        surveyInTargetSeconds_ = static_cast<uint32_t>(duration);
-        surveyInMonitoring_ = true;
-        surveyInResultPending_ = true;
+        owner_->surveyInTargetSeconds_ = static_cast<uint32_t>(duration);
+        owner_->surveyInMonitoring_ = true;
+        owner_->surveyInResultPending_ = true;
         commands = buildBaseSurveyInCommand(static_cast<uint32_t>(duration), accuracy, detected, options);
         return true;
     }
@@ -135,12 +135,12 @@ bool BackendAgent::buildStartupCommands(JsonObjectConst base,
     return true;
 }
 
-bool BackendAgent::verifyStartupReadback(GnssCmdBuilder::GnssSensorType detected,
+bool BackendAgentStartup::verifyStartupReadback(GnssCmdBuilder::GnssSensorType detected,
                                          bool restoreFixed, const StartupPosition &expected,
                                          String &error) const
 {
     DynamicJsonDocument readback(2048);
-    deserializeJson(readback, receiverBaseReadback_.c_str());
+    deserializeJson(readback, owner_->receiverBaseReadback_.c_str());
 
     if (const String expectedMode = restoreFixed ? "base" : "survey_in";
         readback["state"] != "ok" || String(readback["mode_kind"] | "") != expectedMode)
@@ -188,14 +188,14 @@ bool BackendAgent::verifyStartupReadback(GnssCmdBuilder::GnssSensorType detected
     return true;
 }
 
-void BackendAgent::reconcileBaseStartupReadback()
+void BackendAgentStartup::reconcileBaseStartupReadback()
 {
     // Only retry delayed position confirmation, never command or persistence errors.
-    if (baseStartupState_ != "error" || baseStartupError_ != "Receiver has not confirmed the saved fixed position")
+    if (owner_->baseStartupState_ != "error" || owner_->baseStartupError_ != "Receiver has not confirmed the saved fixed position")
         return;
 
     DynamicJsonDocument config(CONFIG_DOCUMENT_SIZE);
-    if (deserializeJson(config, baseConfig_) != DeserializationError::Ok || config["base_setup_method"] != "FIXED_LLA")
+    if (deserializeJson(config, owner_->baseConfig_) != DeserializationError::Ok || config["base_setup_method"] != "FIXED_LLA")
         return;
     JsonObjectConst base = config.as<JsonObjectConst>();
     JsonObjectConst coords = base["coords"].as<JsonObjectConst>();
@@ -205,7 +205,7 @@ void BackendAgent::reconcileBaseStartupReadback()
     expected.latitude = configNumber(coords["lat"], NAN);
     expected.longitude = configNumber(coords["lon"], NAN);
     expected.altitude = configNumber(coords["alt"], NAN);
-    const auto chip = GnssCmdBuilder::sensorTypeFromString(sensorType_);
+    const auto chip = GnssCmdBuilder::sensorTypeFromString(owner_->sensorType_);
     if (chip == GnssCmdBuilder::GnssSensorType::Invalid || !std::isfinite(expected.latitude)
         || !std::isfinite(expected.longitude) || !std::isfinite(expected.altitude))
         return;
@@ -213,11 +213,11 @@ void BackendAgent::reconcileBaseStartupReadback()
     if (chip == GnssCmdBuilder::GnssSensorType::Unicore && reference != "ELLIPSOID" && reference != "LEGACY")
         return;
     expected.ellipsoid = chip == GnssCmdBuilder::GnssSensorType::Ublox || reference == "ELLIPSOID";
-    if (String error; !verifyStartupReadback(chip, true, expected, error))
+    if (String error; !owner_->verifyStartupReadback(chip, true, expected, error))
         return;
-    baseStartupState_ = "fixed_restored";
-    baseStartupError_.clear();
-    markStatusDirty();
+    owner_->baseStartupState_ = "fixed_restored";
+    owner_->baseStartupError_.clear();
+    owner_->markStatusDirty();
 }
 
 bool BackendAgent::initializeBaseAtBoot(GnssCmdBuilder::GnssSensorType detected)
@@ -276,9 +276,9 @@ bool BackendAgent::initializeBaseAtBoot(GnssCmdBuilder::GnssSensorType detected)
     return true;
 }
 
-void BackendAgent::startBootAutoBaseWhenReady()
+void BackendAgentStartup::startBootAutoBaseWhenReady()
 {
-    if (baseStartupState_ != "awaiting_auto_base" || stationLock_.all || !licenseValid_ || workflowActive())
+    if (owner_->baseStartupState_ != "awaiting_auto_base" || owner_->stationLock_.all || !owner_->licenseValid_ || owner_->workflowActive())
         return;
     if (isGsmConnection() ? !getModem().isGprsConnected() : WiFiClass::status() != WL_CONNECTED)
         return;
@@ -286,17 +286,17 @@ void BackendAgent::startBootAutoBaseWhenReady()
     request["source_mode"] = "nearest";
     request["auto_apply"] = true;
     request["startup_auto"] = true;
-    request["startup_boot_id"] = status_.bootId;
+    request["startup_boot_id"] = owner_->statusBootId_;
     request["enable_itrf_vn2000_transform"] = false;
     request["timeout"] = 3600;
     request["samples"] = 60;
     String error;
     String detail;
-    baseStartupState_ = "auto_base_running";
-    if (!executeAutoBaseCommand(request.as<JsonObject>(), error, detail))
+    owner_->baseStartupState_ = "auto_base_running";
+    if (!owner_->executeAutoBaseCommand(request.as<JsonObject>(), error, detail))
     {
-        baseStartupState_ = "error";
-        baseStartupError_ = error;
-        markStatusDirty();
+        owner_->baseStartupState_ = "error";
+        owner_->baseStartupError_ = error;
+        owner_->markStatusDirty();
     }
 }

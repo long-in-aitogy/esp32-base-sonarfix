@@ -1,11 +1,11 @@
 """Exercise workflow progress restoration after a reboot."""
 from pathlib import Path
-from host_coverage import backend_agent_legacy_source
+from host_coverage import backend_source
 import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-source = backend_agent_legacy_source((root / "src/functions/backend/Backend_Agent_Storage.cpp").read_text())
+source = backend_source((root / "src/functions/backend/Backend_Agent_Storage.cpp"))
 method = source[source.index("    String restoreWorkflowProgress("):source.index("    bool enforceBaseAccuracy(")]
 harness = r'''
 #include <Arduino.h>

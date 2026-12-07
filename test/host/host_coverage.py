@@ -8,24 +8,15 @@ import subprocess
 _compiled = {}
 
 
-def backend_agent_legacy_source(source):
-    """Adapt extracted production methods to legacy monolithic test fixtures."""
-    source = re.sub(
-        r"BackendAgentCommandHandler::BackendAgentCommandHandler\([^\n]*\)\s*:\s*owner_\(owner\)\s*\{\}\n",
-        "",
-        source,
-    )
-    source = source.replace("BackendAgentCommandHandler::", "BackendAgent::")
-    source = source.replace("owner_.", "")
-    for member, field in sorted((
-        ("lastCommandResult", "lastCommandResult_"),
-        ("nvsInventory", "nvsInventory_"),
-        ("nvsInventoryMs", "nvsInventoryMs_"),
-        ("gnssVerification", "gnssVerification_"),
-        ("gnssVerificationMs", "gnssVerificationMs_"),
-    ), key=lambda entry: len(entry[0]), reverse=True):
-        source = source.replace(f"commandState_.{member}", field)
-    return source.replace("BackendAgentTypes::StartupPosition", "StartupPosition")
+def _normalize_backend_source(source):
+    for facet in ('BackendAgentCore', 'BackendAgentTransport', 'BackendAgentCommands', 'BackendAgentGnss', 'BackendAgentStartup', 'BackendAgentStatus', 'BackendAgentStorage', 'BackendAgentWorkflowRuntime', 'BackendAgentAutoBase', 'BackendAgentReferenceCheck',):
+        source = source.replace(f"{facet}::", "BackendAgent::")
+    return source.replace("owner_->", "").replace("        owner_,", "        this,")
+
+
+def backend_source(path):
+    """Normalize role-facet dispatch for source-fragment behavior harnesses."""
+    return _normalize_backend_source(Path(path).read_text())
 
 
 def remap_lcov(lcov, sources):
@@ -66,16 +57,19 @@ def mapped(path, fragment, *, stripped_includes=False):
     path = Path(path).resolve()
     source = path.read_text()
     if stripped_includes:
-        if fragment != re.sub(r"^#include.*$", "", source, flags=re.M):
+        stripped_source = re.sub(r"^#include.*$", "", source, flags=re.M)
+        normalized_source = re.sub(r"^#include.*$", "", _normalize_backend_source(source), flags=re.M)
+        if fragment not in (stripped_source, normalized_source):
             raise ValueError(f"Modified source cannot receive coverage: {path}")
         line = 1
     else:
         start = source.find(fragment)
-        if start < 0:
-            source = backend_agent_legacy_source(source)
-            start = source.find(fragment)
         if start < 0 or not fragment:
-            raise ValueError(f"Fragment does not match production source: {path}")
+            normalized_source = _normalize_backend_source(source)
+            start = normalized_source.find(fragment)
+            if start < 0 or not fragment:
+                raise ValueError(f"Fragment does not match production source: {path}")
+            source = normalized_source
         if source.find(fragment, start + 1) >= 0:
             raise ValueError(f"Ambiguous source fragment: {path}")
         line = source.count("\n", 0, start) + 1
