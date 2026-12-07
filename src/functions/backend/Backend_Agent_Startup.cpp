@@ -286,7 +286,7 @@ void BackendAgent::startBootAutoBaseWhenReady()
     request["source_mode"] = "nearest";
     request["auto_apply"] = true;
     request["startup_auto"] = true;
-    request["startup_boot_id"] = statusBootId_;
+    request["startup_boot_id"] = status_.bootId;
     request["enable_itrf_vn2000_transform"] = false;
     request["timeout"] = 3600;
     request["samples"] = 60;

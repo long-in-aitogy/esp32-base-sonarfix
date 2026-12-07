@@ -576,7 +576,7 @@ bool BackendAgent::resolveAutoBaseLocation(double rawLatitude, double rawLongitu
         return false;
     }
     xQueueReset(autoBaseLocationQueue_);
-    const String requestId = statusBootId_ + ":" + String(millis());
+    const String requestId = status_.bootId + ":" + String(millis());
     StaticJsonDocument<384> requestDoc;
     JsonObject request = requestDoc.createNestedObject("location_request");
     request["request_id"] = requestId;
