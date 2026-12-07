@@ -1,10 +1,11 @@
 """Stream changes must not be applied when persistence fails."""
 from pathlib import Path
+from host_coverage import backend_agent_legacy_source
 import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-source = (root / 'src/functions/backend/Backend_Agent_Commands.cpp').read_text()
+source = backend_agent_legacy_source((root / 'src/functions/backend/Backend_Agent_Commands.cpp').read_text())
 method = source[source.index('bool BackendAgent::applyServiceStreamCommand('):source.index('bool BackendAgent::applyLockCommand(')]
 stream = source[source.index('bool BackendAgent::executeStreamCommand('):source.index('bool BackendAgent::executeBaseStatusCommand(')]
 harness = r'''

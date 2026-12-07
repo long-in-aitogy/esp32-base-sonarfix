@@ -8,6 +8,26 @@ import subprocess
 _compiled = {}
 
 
+def backend_agent_legacy_source(source):
+    """Adapt extracted production methods to legacy monolithic test fixtures."""
+    source = re.sub(
+        r"BackendAgentCommandHandler::BackendAgentCommandHandler\([^\n]*\)\s*:\s*owner_\(owner\)\s*\{\}\n",
+        "",
+        source,
+    )
+    source = source.replace("BackendAgentCommandHandler::", "BackendAgent::")
+    source = source.replace("owner_.", "")
+    for member, field in sorted((
+        ("lastCommandResult", "lastCommandResult_"),
+        ("nvsInventory", "nvsInventory_"),
+        ("nvsInventoryMs", "nvsInventoryMs_"),
+        ("gnssVerification", "gnssVerification_"),
+        ("gnssVerificationMs", "gnssVerificationMs_"),
+    ), key=lambda entry: len(entry[0]), reverse=True):
+        source = source.replace(f"commandState_.{member}", field)
+    return source.replace("BackendAgentTypes::StartupPosition", "StartupPosition")
+
+
 def remap_lcov(lcov, sources):
     """LLVM reports physical lines; map only explicitly marked, verified fragments."""
     mappings = {}
@@ -51,6 +71,9 @@ def mapped(path, fragment, *, stripped_includes=False):
         line = 1
     else:
         start = source.find(fragment)
+        if start < 0:
+            source = backend_agent_legacy_source(source)
+            start = source.find(fragment)
         if start < 0 or not fragment:
             raise ValueError(f"Fragment does not match production source: {path}")
         if source.find(fragment, start + 1) >= 0:

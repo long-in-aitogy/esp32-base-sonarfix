@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include "functions/backend/Backend_Agent_CommandHandler.h"
 #include "functions/backend/Station_Lock.h"
 #include "functions/backend/Backend_Agent_Types.h"
 #include "functions/gnss/gnss_cmd_builder.h"
@@ -70,17 +71,15 @@ public:
                                       bool failOpen);
 
 private:
+    BackendAgentCommandState commandState_;
+    BackendAgentCommandHandler commandHandler_;
+
     String serialNumber_;
     String agentState_ = "initializing";
     String deviceName_;
-    String lastCommandResult_ = "{}";
     String autoBaseProgress_ = "{}";
     String baseConfig_ = "{}";
     String serviceConfig_ = "{}";
-    String nvsInventory_;
-    uint32_t nvsInventoryMs_ = 0;
-    String gnssVerification_;
-    uint32_t gnssVerificationMs_ = 0;
     String receiverBaseReadback_ = R"({"state":"not_read","chip":"Unicorecomm","mode_kind":"unknown"})";
     String surveyInResult_ = "{}";
     String baseStartupState_ = "pending";
@@ -221,6 +220,8 @@ private:
     void appendUbloxPosition(JsonDocument &doc, const UbxBaseStatus &status,
                              const String &mode);
     bool refreshUnicoreReadback(String &error);
+    bool verifyGnssConfig(JsonObjectConst payload, const String &commandId, String &error);
+    bool verifyUnicoreConfig(JsonObjectConst payload, const String &commandId, String &error);
     using StartupPosition = BackendAgentTypes::StartupPosition;
     bool buildStartupCommands(JsonObjectConst base, GnssCmdBuilder::GnssSensorType detected,
                               bool restoreFixed, GnssCmdBuilder::CommandList &commands,
@@ -268,45 +269,12 @@ private:
     String controlAckTopic() const;
 
     void handleWebsocketText(const String &message);
-    void handleCommand(const String &source, const String &message);
-    void executeCommand(const String &source, const String &command,
-                        const String &commandId, JsonDocument &doc,
-                        JsonObject payload);
-    bool executeLicenseCommand(JsonObject payload, String &error, String &detail,
-                               bool &restartAfterCommand);
-    bool executeServiceConfigCommand(JsonObject payload, String &error, String &detail);
-    bool prepareRawBaseConfig(JsonObject config, GnssCmdBuilder::GnssSensorType chip,
-                              bool fixedBase, StartupPosition &expected, String &updatedConfig, String &error);
-    bool executeRawCommand(JsonDocument &doc, JsonObject payload,
-                           String &error, String &detail);
-    bool saveNearestAutoBaseConfig(JsonObject payload, bool pending, String &error);
-    bool executeAutoBaseCommand(JsonObject payload, String &error, String &detail);
-    bool verifyGnssConfig(JsonObjectConst payload, const String &commandId, String &error);
-    bool verifyUnicoreConfig(JsonObjectConst payload, const String &commandId, String &error);
-    bool executeReferenceCheckCommand(JsonObject payload, String &error, String &detail);
-    bool executeProvinceCommand(JsonObject payload, String &error, String &detail) const;
-    bool executeBasicCommand(const String &command, JsonObject payload,
-                             String &error, String &detail);
-    bool executeStreamCommand(JsonObject payload, String &error, String &detail);
-    bool executeStorageStatus(JsonObject payload, const String &commandId, String &error);
-    bool executeVerifyGnssCommand(JsonObject payload, const String &commandId, String &error, String &detail);
-    bool executeNvsCleanup(JsonObject payload, String &error, String &detail);
-    bool executeBaseStatusCommand(String &error, String &detail);
-    bool executeStopWorkflowCommand(String &error, String &detail);
-    void finishCommand(const String &source, const String &command,
-                       const String &commandId, bool success,
-                       const String &error, const String &detail,
-                       bool restartAfterCommand);
     void handleControlAck(const String &source, const String &message, bool retained);
-    bool applyLockCommand(JsonObjectConst payload, String &error);
-    void recordCommandResult(const String &command, const String &source,
-                             const String &status, const String &detail,
-                             const String &commandId);
+    bool executeAutoBaseCommand(JsonObject payload, String &error, String &detail);
     void publishConfigState(const char *kind) const;
-    bool applyServiceStreamCommand(JsonObject payload, String &error);
-    bool executeRawCommands(JsonArray commands, String &error, const String &sensorType = String());
 
     friend class BackendAgentWebsocket;
+    friend class BackendAgentCommandHandler;
 };
 
 BackendAgent &backendAgent();

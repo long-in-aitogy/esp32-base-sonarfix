@@ -138,8 +138,20 @@ void initializeBackendGsmClient()
     (void)backendWebsocketGsmClient();
 }
 
-BackendAgent::BackendAgent() = default;
+BackendAgent::BackendAgent() : commandHandler_(*this) {}
 BackendAgent::~BackendAgent() = default;
+
+BackendAgentCommandHandler::BackendAgentCommandHandler(BackendAgent &owner) : owner_(owner) {}
+
+bool BackendAgent::executeAutoBaseCommand(JsonObject payload, String &error, String &detail)
+{
+    return commandHandler_.executeAutoBaseCommand(payload, error, detail);
+}
+
+void BackendAgent::publishConfigState(const char *kind) const
+{
+    commandHandler_.publishConfigState(kind);
+}
 
 BackendAgent &backendAgent()
 {
@@ -706,7 +718,7 @@ void BackendAgent::onMqttMessage(const char *topic, const uint8_t *payload, size
     }
     if (topicString == commandTopic() || topicString == String("pi/devices/") + serialNumber_ + "/commands" || topicString == String("pi/device/") + serialNumber_ + "/command")
     {
-        handleCommand("mqtt", message);
+        commandHandler_.handleCommand("mqtt", message);
     }
 }
 
@@ -720,7 +732,7 @@ void BackendAgent::handleWebsocketText(const String &message)
         handleControlAck("websocket", message, false);
         return;
     }
-    handleCommand("websocket", message);
+    commandHandler_.handleCommand("websocket", message);
 }
 
 

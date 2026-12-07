@@ -1,11 +1,11 @@
 """Province overrides require review and Fixed LLA, as in geodetic."""
 from pathlib import Path
 import tempfile
-from host_coverage import compile_cpp, mapped, run_cpp
+from host_coverage import backend_agent_legacy_source, compile_cpp, mapped, run_cpp
 
 root = Path(__file__).resolve().parents[2]
 source_path = root / 'src/functions/backend/Backend_Agent_Commands.cpp'
-source = source_path.read_text()
+source = backend_agent_legacy_source(source_path.read_text())
 method = source[source.index('bool BackendAgent::executeProvinceCommand('):source.index('bool BackendAgent::executeBasicCommand(')]
 harness = r'''
 #include <Arduino.h>

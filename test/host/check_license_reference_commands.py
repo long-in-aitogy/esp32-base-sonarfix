@@ -2,10 +2,10 @@
 from pathlib import Path
 import subprocess
 import tempfile
-from host_coverage import compile_cpp, mapped, run_cpp
+from host_coverage import compile_cpp, mapped, run_cpp, backend_agent_legacy_source
 
 root = Path(__file__).resolve().parents[2]
-source = (root / 'src/functions/backend/Backend_Agent_Commands.cpp').read_text()
+source = backend_agent_legacy_source((root / 'src/functions/backend/Backend_Agent_Commands.cpp').read_text())
 license_command = source[source.index('bool BackendAgent::executeLicenseCommand('):
                          source.index('bool BackendAgent::executeServiceConfigCommand(')]
 reference_command = source[source.index('bool BackendAgent::executeReferenceCheckCommand('):

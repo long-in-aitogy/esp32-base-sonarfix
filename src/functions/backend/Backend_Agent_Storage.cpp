@@ -196,7 +196,7 @@ void BackendAgent::loadPreferences()
     }
     serviceConfig_ = statePrefs.getString("SERVICE_JSON", "{}");
     licenseToken_ = statePrefs.getString("LICENSE_KEY", "");
-    lastCommandResult_ = statePrefs.getString("CMD_RESULT", "{}");
+    commandState_.lastCommandResult = statePrefs.getString("CMD_RESULT", "{}");
     autoBaseProgress_ = restoreWorkflowProgress(statePrefs.getString("PROGRESS_JSON", "{}"));
     surveyInResult_ = statePrefs.isKey("SURVEY_RESULT") ? statePrefs.getString("SURVEY_RESULT") : "{}";
     statePrefs.end();
@@ -313,7 +313,7 @@ bool BackendAgent::saveStatePreferences() const
     check("BASE_JSON", nvs_set_str(handle, "BASE_JSON", baseConfig_.c_str()));
     check("SERVICE_JSON", nvs_set_str(handle, "SERVICE_JSON", serviceConfig_.c_str()));
     check("LICENSE_KEY", nvs_set_str(handle, "LICENSE_KEY", licenseToken_.c_str()));
-    check("CMD_RESULT", nvs_set_str(handle, "CMD_RESULT", lastCommandResult_.c_str()));
+    check("CMD_RESULT", nvs_set_str(handle, "CMD_RESULT", commandState_.lastCommandResult.c_str()));
     check("PROGRESS_JSON", nvs_set_str(handle, "PROGRESS_JSON", autoBaseProgress_.c_str()));
     check("SURVEY_RESULT", nvs_set_str(handle, "SURVEY_RESULT", surveyInResult_.c_str()));
     check("commit", nvs_commit(handle));
