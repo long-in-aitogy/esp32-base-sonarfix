@@ -36,25 +36,6 @@ using namespace BackendAgentInternal;
 namespace BackendAgentInternal
 {
 
-    constexpr size_t MAX_NMEA_PACKET = 512;
-    constexpr size_t MAX_RTCM_PACKET = 1030;
-    constexpr size_t NMEA_QUEUE_LENGTH = 16;
-#if BACKEND_PUBLISH_RAW_RTCM
-    constexpr size_t RTCM_QUEUE_LENGTH = 4;
-#endif
-
-    struct DataPacket
-    {
-        uint16_t length = 0;
-        std::array<uint8_t, MAX_RTCM_PACKET> data = {};
-    };
-
-    struct NmeaPacket
-    {
-        uint16_t length = 0;
-        std::array<uint8_t, MAX_NMEA_PACKET> data = {};
-    };
-
     String epochString()
     {
         if (const time_t now = time(nullptr); now > 1700000000)
@@ -117,28 +98,7 @@ namespace BackendAgentInternal
 
 } // namespace BackendAgentInternal
 
-namespace
-{
-#if BACKEND_WEBSOCKET_ENABLED
-    WiFiClient &backendWebsocketWifiClient()
-    {
-        static WiFiClient client;
-        return client;
-    }
-#endif
-    TinyGsmClient &backendWebsocketGsmClient()
-    {
-        static TinyGsmClient client(getModem(), 3);
-        return client;
-    }
-}
-
-void initializeBackendGsmClient()
-{
-    (void)backendWebsocketGsmClient();
-}
-
-BackendAgent::BackendAgent() : commandHandler_(*this), statusBuilder_(*this) {}
+BackendAgent::BackendAgent() : commandHandler_(*this), statusBuilder_(*this), transport_(*this) {}
 BackendAgent::~BackendAgent() = default;
 
 BackendAgentCommandHandler::BackendAgentCommandHandler(BackendAgent &owner) : owner_(owner) {}
@@ -168,26 +128,9 @@ void BackendAgent::begin()
 
     if (!autoBaseLocationQueue_)
         autoBaseLocationQueue_ = xQueueCreate(1, sizeof(AutoBaseLocationReply));
-    if (!nmeaQueue_)
-    {
-        nmeaQueue_ = xQueueCreate(NMEA_QUEUE_LENGTH, sizeof(NmeaPacket));
-    }
-#if BACKEND_PUBLISH_RAW_RTCM
-    if (!rtcmQueue_)
-    {
-        rtcmQueue_ = xQueueCreate(RTCM_QUEUE_LENGTH, sizeof(DataPacket));
-    }
-#endif
-#if BACKEND_WEBSOCKET_ENABLED
-    if (!websocket_)
-    {
-        websocket_ = std::make_unique<BackendAgentWebsocket>(this);
-    }
-#endif
     // Initialize the WebSocket endpoint with the restored device identity and token.
-    setupWebsocket();
+    transport_.begin();
     status_.lastPublishedMs = 0;
-    lastControlCheckMs_ = millis();
     status_.dirty = true;
     workflowCancelRequested_ = false;
     workflowTask_ = nullptr;
@@ -333,21 +276,6 @@ String BackendAgent::statusTopic() const
     return String("pi/devices/") + serialNumber_ + "/status";
 }
 
-String BackendAgent::rawDataTopic() const
-{
-    return String("pi/devices/") + serialNumber_ + "/raw_data";
-}
-
-String BackendAgent::commandTopic() const
-{
-    return String("pi/devices/") + serialNumber_ + "/command";
-}
-
-String BackendAgent::controlAckTopic() const
-{
-    return String("pi/devices/") + serialNumber_ + "/control_ack";
-}
-
 bool BackendAgent::effectiveStreamActive(const JsonObjectConst &service,
                                          uint8_t serverId,
                                          bool failOpen)
@@ -364,15 +292,9 @@ bool BackendAgent::effectiveStreamActive(const JsonObjectConst &service,
     return failOpen || !onDemand || active;
 }
 
-bool BackendAgent::mqttConnected() const
-{
-    return mqttConnected_ && mqttClient().connected();
-}
+bool BackendAgent::mqttConnected() const { return transport_.mqttConnected(); }
 
-bool BackendAgent::websocketConnected() const
-{
-    return websocketConnected_ && websocket_ && websocket_->connected();
-}
+bool BackendAgent::websocketConnected() const { return transport_.websocketConnected(); }
 
 void BackendAgent::publishStatus(bool force)
 {
@@ -386,7 +308,7 @@ void BackendAgent::publishStatus(bool force)
     }
     status_.dirty = false;
     if (status_.sequence == 0)
-        controlPlaneArmedMs_ = millis();
+        transport_.armControlPlane(millis());
     status_.lastPublishedMs = millis();
     ++status_.sequence;
     const auto payload = statusBuilder_.buildStatusPayload();
@@ -395,26 +317,7 @@ void BackendAgent::publishStatus(bool force)
         Serial.println("[BACKEND][ERROR] Cannot build complete status payload");
         return;
     }
-    if (mqttConnected())
-    {
-        const auto sent = mqttClient().publish(statusTopic().c_str(), payload.c_str(), true);
-        if (!sent || !status_.publishConfirmed)
-        {
-            Serial.printf("[BACKEND][MQTT] STATUS %s topic=%s bytes=%u\n",
-                          sent ? "SENT" : "FAILED", statusTopic().c_str(),
-                          payload.length());
-        }
-        status_.publishConfirmed = sent;
-    }
-    if (websocketConnected())
-    {
-        DynamicJsonDocument message(256);
-        message["type"] = "status_update";
-        message["payload"] = serialized(payload.c_str());
-        String websocketPayload;
-        serializeJson(message, websocketPayload);
-        websocket_->sendText(websocketPayload);
-    }
+    transport_.publishStatusPayload(payload);
 }
 
 String BackendAgent::lwtPayload() const
@@ -422,204 +325,21 @@ String BackendAgent::lwtPayload() const
     return statusBuilder_.buildLwtPayload();
 }
 
-void BackendAgent::onMqttConnected()
-{
-    mqttConnected_ = true;
-    status_.publishConfirmed = false;
-    Serial.println("[BACKEND][MQTT] Kenh MQTT san sang nhan lenh.");
-    publishStatus(true);
-}
+void BackendAgent::onMqttConnected() { transport_.onMqttConnected(); }
 
-void BackendAgent::onNetworkChanged()
-{
-    onMqttDisconnected();
-    status_.dirty = true;
-    refreshWebsocket();
-}
+void BackendAgent::onNetworkChanged() { transport_.onNetworkChanged(); }
 
-void BackendAgent::onMqttDisconnected()
-{
-    mqttConnected_ = false;
-}
+void BackendAgent::onMqttDisconnected() { transport_.onMqttDisconnected(); }
 
-void BackendAgent::enqueueNmea(const uint8_t *data, size_t length)
-{
-    if (!nmeaQueue_ || !data || length == 0)
-        return;
-    NmeaPacket packet;
-    packet.length = static_cast<uint16_t>(min(length, MAX_NMEA_PACKET - 1));
-    memcpy(packet.data.data(), data, packet.length);
-    packet.data[packet.length] = 0;
-    if (xQueueSend(nmeaQueue_, &packet, 0) != pdTRUE)
-    {
-        NmeaPacket discarded;
-        xQueueReceive(nmeaQueue_, &discarded, 0);
-        xQueueSend(nmeaQueue_, &packet, 0);
-    }
-}
+void BackendAgent::enqueueNmea(const uint8_t *data, size_t length) { transport_.enqueueNmea(data, length); }
 
-void BackendAgent::enqueueRtcm(const uint8_t *data, size_t length) const
-{
-#if BACKEND_PUBLISH_RAW_RTCM
-    if (!rtcmQueue_ || !data || length == 0 || length > MAX_RTCM_PACKET)
-        return;
-    DataPacket packet;
-    packet.length = static_cast<uint16_t>(length);
-    memcpy(packet.data.data(), data, packet.length);
-    if (xQueueSend(rtcmQueue_, &packet, 0) != pdTRUE)
-    {
-        DataPacket discarded;
-        xQueueReceive(rtcmQueue_, &discarded, 0);
-        xQueueSend(rtcmQueue_, &packet, 0);
-    }
-#else
-    (void)data;
-    (void)length;
-#endif
-}
+void BackendAgent::enqueueRtcm(const uint8_t *data, size_t length) const { transport_.enqueueRtcm(data, length); }
 
-void BackendAgent::drainDataQueues()
-{
-    NmeaPacket nmea;
-    while (nmeaQueue_ && xQueueReceive(nmeaQueue_, &nmea, 0) == pdTRUE)
-    {
-        auto delivered = false;
-        if (mqttConnected())
-        {
-            delivered = mqttClient().publish(rawDataTopic().c_str(), nmea.data.data(), nmea.length);
-        }
-        if (!delivered && websocketConnected())
-        {
-            DynamicJsonDocument message(1024);
-            message["type"] = "nmea_update";
-            message["payload"] = reinterpret_cast<const char *>(nmea.data.data());
-            String serialized;
-            serializeJson(message, serialized);
-            delivered = websocket_->sendText(serialized);
-        }
-        if (!delivered)
-        {
-            // Preserve telemetry across a short transport outage; the queue
-            // has a bounded size and enqueueNmea() drops the oldest item when
-            // it is full.
-            xQueueSendToFront(nmeaQueue_, &nmea, 0);
-            break;
-        }
-    }
-
-#if BACKEND_PUBLISH_RAW_RTCM
-    DataPacket rtcm;
-    while (rtcmQueue_ && xQueueReceive(rtcmQueue_, &rtcm, 0) == pdTRUE)
-    {
-        if (!mqttConnected() || !mqttClient().publish(rawDataTopic().c_str(), rtcm.data.data(), rtcm.length))
-        {
-            xQueueSendToFront(rtcmQueue_, &rtcm, 0);
-            break;
-        }
-    }
-#endif
-}
-
-void BackendAgent::setupWebsocket() const
-{
-#if BACKEND_WEBSOCKET_ENABLED
-    if (!websocket_)
-        return;
-    const auto host = readPreference("BACKEND_HOST", BACKEND_HOST);
-    appPrefs().begin("myPrefs", true);
-    const uint16_t port = appPrefs().getUShort("BACKEND_PORT", BACKEND_WEBSOCKET_PORT);
-    appPrefs().end();
-    const auto path = String("/ws/pi/") + serialNumber_ + (licenseToken_.isEmpty() ? String() : String("?token=") + urlEncode(licenseToken_));
-    if (isWifiConnection())
-    {
-        websocket_->begin(host, port, path, backendWebsocketWifiClient());
-    }
-    else
-    {
-        websocket_->begin(host, port, path, backendWebsocketGsmClient());
-    }
-#endif
-}
-
-void BackendAgent::refreshWebsocket()
-{
-    if (!websocket_)
-        return;
-    websocket_->disconnect(false);
-    setupWebsocket();
-}
-
-void BackendAgent::loopWebsocket() const
-{
-#if BACKEND_WEBSOCKET_ENABLED
-    if (websocket_)
-        websocket_->loop();
-#endif
-}
-
-void BackendAgent::evaluateControlPlaneFailover()
-{
-    if (millis() - lastControlCheckMs_ < 2000UL)
-        return;
-    lastControlCheckMs_ = millis();
-    if (!licenseValid_ || !provisioned_)
-    {
-        controlPlaneFailOpen_ = false;
-        recoveryStartedMs_ = 0;
-        return;
-    }
-    if (status_.sequence <= 0 || workflowActive())
-        return;
-
-    const uint32_t now = millis();
-    const auto mqttStale = lastMqttAckMs_ == 0
-                               ? now - controlPlaneArmedMs_ >= BACKEND_CONTROL_STALE_MS
-                               : now - lastMqttAckMs_ >= BACKEND_CONTROL_STALE_MS;
-    const auto websocketStale = lastWebsocketAckMs_ == 0
-                                    ? now - controlPlaneArmedMs_ >= BACKEND_CONTROL_STALE_MS
-                                    : now - lastWebsocketAckMs_ >= BACKEND_CONTROL_STALE_MS;
-
-    if (!controlPlaneFailOpen_ && mqttStale && websocketStale)
-    {
-        controlPlaneFailOpen_ = true;
-        failOpenEntrySequence_ = status_.sequence;
-        recoveryStartedMs_ = 0;
-        Serial.println("[BACKEND][FAIL-SAFE] MQTT va WebSocket ACK deu stale; mo stream RTCM.");
-        setupNTRIP();
-        connectNTRIP();
-        return;
-    }
-
-    if (controlPlaneFailOpen_)
-    {
-        const auto freshAck = (lastMqttAckSequence_ > failOpenEntrySequence_) || (lastWebsocketAckSequence_ > failOpenEntrySequence_);
-        if (freshAck && (!mqttStale || !websocketStale))
-        {
-            if (recoveryStartedMs_ == 0)
-                recoveryStartedMs_ = now;
-            if (now - recoveryStartedMs_ >= BACKEND_CONTROL_RECOVERY_MS)
-            {
-                controlPlaneFailOpen_ = false;
-                recoveryStartedMs_ = 0;
-                Serial.println("[BACKEND][FAIL-SAFE] Backend ACK da tro lai; phuc hoi stream config.");
-                setupNTRIP();
-                connectNTRIP();
-            }
-        }
-        else
-        {
-            recoveryStartedMs_ = 0;
-        }
-    }
-}
+void BackendAgent::refreshWebsocket() { transport_.refreshWebsocket(); }
 
 void BackendAgent::loop()
 {
-    if (!websocket_)
-        setupWebsocket();
-    loopWebsocket();
-    drainDataQueues();
-    evaluateControlPlaneFailover();
+    transport_.loop();
 
     retryUnknownChipProbe();
 
@@ -658,83 +378,9 @@ void BackendAgent::retryUnknownChipProbe()
     xSemaphoreGive(rtcmBufferMutex());
 }
 
-void BackendAgent::handleControlAck(const String &source, const String &message, bool retained)
-{
-    if (retained)
-        return;
-    DynamicJsonDocument doc(4096);
-    if (deserializeJson(doc, message) != DeserializationError::Ok)
-        return;
-    if (doc["type"] != "control_plane_ack")
-        return;
-    if (doc["status_boot_id"].as<String>() != status_.bootId)
-        return;
-    if (doc["serial"].as<String>() != serialNumber_)
-        return;
-    const int32_t sequence = doc["status_sequence"] | -1;
-    if (sequence < 0)
-        return;
-    if (const JsonObjectConst location = doc["auto_base_location"].as<JsonObjectConst>();
-        autoBaseLocationQueue_
-        && workflowActive() && !location.isNull()
-        && measureJson(location) < AutoBaseLocationReply::capacity)
-    {
-        AutoBaseLocationReply reply{};
-        serializeJson(location, reply.json.data(), reply.json.size());
-        xQueueOverwrite(autoBaseLocationQueue_, &reply);
-    }
-    if (source == "mqtt")
-    {
-        if (sequence > lastMqttAckSequence_)
-        {
-            lastMqttAckSequence_ = sequence;
-            lastMqttAckMs_ = millis();
-        }
-    }
-    else
-    {
-        if (sequence > lastWebsocketAckSequence_)
-        {
-            lastWebsocketAckSequence_ = sequence;
-            lastWebsocketAckMs_ = millis();
-        }
-    }
-}
+void BackendAgent::onMqttMessage(const char *topic, const uint8_t *payload, size_t length) { transport_.onMqttMessage(topic, payload, length); }
 
-void BackendAgent::onMqttMessage(const char *topic, const uint8_t *payload, size_t length)
-{
-    if (!topic || !payload || length == 0)
-        return;
-    const String topicString(topic);
-    String message;
-    message.reserve(length + 1);
-    for (size_t i = 0; i < length; ++i)
-        message += static_cast<char>(payload[i]);
-
-    if (topicString == controlAckTopic())
-    {
-        handleControlAck("mqtt", message, false);
-        return;
-    }
-    if (topicString == commandTopic() || topicString == String("pi/devices/") + serialNumber_ + "/commands" || topicString == String("pi/device/") + serialNumber_ + "/command")
-    {
-        commandHandler_.handleCommand("mqtt", message);
-    }
-}
-
-void BackendAgent::handleWebsocketText(const String &message)
-{
-    DynamicJsonDocument envelope(4096);
-    if (deserializeJson(envelope, message) != DeserializationError::Ok)
-        return;
-    if (envelope["type"] == "control_plane_ack")
-    {
-        handleControlAck("websocket", message, false);
-        return;
-    }
-    commandHandler_.handleCommand("websocket", message);
-}
-
+void BackendAgent::handleWebsocketText(const String &message) { transport_.handleWebsocketText(message); }
 
 bool backendDeviceLocked(uint8_t serverId) { return serverId == 0 ? backendAgent().isLocked() : backendAgent().isServerLocked(serverId); }
 bool backendControlPlaneFailOpen() { return backendAgent().controlPlaneFailOpen(); }

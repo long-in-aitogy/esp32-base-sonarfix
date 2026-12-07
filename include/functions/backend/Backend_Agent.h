@@ -6,6 +6,7 @@
 #include "functions/backend/Backend_Agent_CommandHandler.h"
 #include "functions/backend/Backend_Agent_Status.h"
 #include "functions/backend/Backend_Agent_StatusBuilder.h"
+#include "functions/backend/Backend_Agent_Transport.h"
 #include "functions/backend/Station_Lock.h"
 #include "functions/backend/Backend_Agent_Types.h"
 #include "functions/gnss/gnss_cmd_builder.h"
@@ -62,7 +63,7 @@ public:
     }
     bool mqttConnected() const;
     bool websocketConnected() const;
-    bool controlPlaneFailOpen() const { return controlPlaneFailOpen_; }
+    bool controlPlaneFailOpen() const { return transport_.controlPlaneFailOpen(); }
     bool workflowActive() const { return workflowTask_ != nullptr; }
 
     String serviceConfigJson() const;
@@ -77,6 +78,7 @@ private:
     BackendAgentStatus status_;
     BackendAgentCommandHandler commandHandler_;
     BackendAgentStatusBuilder statusBuilder_;
+    BackendAgentTransport transport_;
 
     String serialNumber_;
     String agentState_ = "initializing";
@@ -95,21 +97,10 @@ private:
     bool provisioned_ = false;
     StationLock stationLock_;
     bool licenseValid_ = false;
-    bool mqttConnected_ = false;
-    bool websocketConnected_ = false;
-    bool controlPlaneFailOpen_ = false;
     volatile bool workflowCancelRequested_ = false;
 
     uint32_t firmwareSize_ = 0;
     uint32_t lastChipProbeMs_ = 0;
-    uint32_t controlPlaneArmedMs_ = 0;
-    uint32_t lastControlCheckMs_ = 0;
-    uint32_t lastMqttAckMs_ = 0;
-    uint32_t lastWebsocketAckMs_ = 0;
-    uint32_t recoveryStartedMs_ = 0;
-    int32_t lastMqttAckSequence_ = -1;
-    int32_t lastWebsocketAckSequence_ = -1;
-    int32_t failOpenEntrySequence_ = -1;
     uint32_t receiverBaseReadbackMs_ = 0;
     uint32_t receiverBaseReadbackRevision_ = 0;
     uint32_t lastReceiverPollMs_ = 0;
@@ -132,9 +123,6 @@ private:
     uint32_t surveyInTargetSeconds_ = 0;
     using AutoBaseLocationReply = BackendAgentTypes::AutoBaseLocationReply;
     QueueHandle_t autoBaseLocationQueue_ = nullptr;
-    QueueHandle_t nmeaQueue_ = nullptr;
-    QueueHandle_t rtcmQueue_ = nullptr;
-    std::unique_ptr<BackendAgentWebsocket> websocket_;
     TaskHandle_t workflowTask_ = nullptr;
     String workflowKind_;
     String workflowPayload_;
@@ -147,12 +135,8 @@ private:
     bool probePassiveUblox(Stream &stream) const;
     void ensureDefaultServiceConfig();
     String normalAgentState() const;
-    void setupWebsocket() const;
     void refreshWebsocket();
-    void loopWebsocket() const;
-    void drainDataQueues();
     void retryUnknownChipProbe();
-    void evaluateControlPlaneFailover();
     bool startWorkflow(const String &kind, const String &payload);
     void runWorkflow();
     static void workflowTaskThunk(void *parameter);
@@ -242,18 +226,14 @@ private:
     void markStatusDirty() { status_.dirty = true; }
 
     String statusTopic() const;
-    String rawDataTopic() const;
-    String commandTopic() const;
-    String controlAckTopic() const;
-
     void handleWebsocketText(const String &message);
-    void handleControlAck(const String &source, const String &message, bool retained);
     bool executeAutoBaseCommand(JsonObject payload, String &error, String &detail);
     void publishConfigState(const char *kind) const;
 
     friend class BackendAgentWebsocket;
     friend class BackendAgentCommandHandler;
     friend class BackendAgentStatusBuilder;
+    friend class BackendAgentTransport;
 };
 
 BackendAgent &backendAgent();

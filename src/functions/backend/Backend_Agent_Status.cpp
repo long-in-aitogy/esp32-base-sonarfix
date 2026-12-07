@@ -410,7 +410,7 @@ void BackendAgentStatusBuilder::appendNtripStatus(JsonDocument &doc, const JsonO
         stream["configured_can_push"] = configured;
         stream["effective_can_push"] = active;
         stream["locked"] = owner_.isServerLocked(id);
-        stream["fail_open_forced"] = active && owner_.controlPlaneFailOpen_ && !configured;
+        stream["fail_open_forced"] = active && owner_.controlPlaneFailOpen() && !configured;
         stream["sleep"] = enabled && onDemand && !active;
         stream["connected"] = ntripServerConnected(id);
         stream["bps"] = ntripServerBps(id);
@@ -440,7 +440,7 @@ void BackendAgentStatusBuilder::appendTransportStatus(JsonDocument &doc,
     transport["active_channel"] = activeChannel;
     transport["mqtt_broker"] = readPreference("MQTT_SERVER", MQTT_SERVER);
     transport["websocket_host"] = readPreference("BACKEND_HOST", BACKEND_HOST);
-    transport["control_plane_fail_open"] = owner_.controlPlaneFailOpen_;
+    transport["control_plane_fail_open"] = owner_.controlPlaneFailOpen();
     copyJsonObject(doc, "last_command_result", owner_.commandState_.lastCommandResult);
     JsonObject lastStorageAction = doc["system_info"]["nvs"].createNestedObject("last_action");
     const JsonObjectConst lastCommand = doc["last_command_result"];
@@ -448,12 +448,12 @@ void BackendAgentStatusBuilder::appendTransportStatus(JsonDocument &doc,
     lastStorageAction["status"] = lastCommand["status"];
     lastStorageAction["detail"] = lastCommand["detail"];
     JsonObject control = doc.createNestedObject("control_plane_failover");
-    control["active"] = owner_.controlPlaneFailOpen_;
+    control["active"] = owner_.controlPlaneFailOpen();
     control["stale_after_seconds"] = BACKEND_CONTROL_STALE_MS / 1000UL;
     control["recovery_after_seconds"] = BACKEND_CONTROL_RECOVERY_MS / 1000UL;
     JsonObject acks = control.createNestedObject("last_ack_sequence");
-    acks["mqtt"] = owner_.lastMqttAckSequence_;
-    acks["websocket"] = owner_.lastWebsocketAckSequence_;
+    acks["mqtt"] = owner_.transport_.lastMqttAckSequence();
+    acks["websocket"] = owner_.transport_.lastWebsocketAckSequence();
     doc["connected_via"] = isWifiConnection() ? "WIFI" : "GSM";
     doc["rssi_dbm"] = signal;
     doc["free_heap_bytes"] = ESP.getFreeHeap();
@@ -486,8 +486,8 @@ String BackendAgentStatusBuilder::buildStatusPayload()
     DynamicJsonDocument serviceDoc(serviceDocSize < 256 ? 256 : serviceDocSize);
     deserializeJson(serviceDoc, owner_.serviceConfig_);
     const JsonObjectConst service = serviceDoc.as<JsonObjectConst>();
-    const auto server1Active = owner_.licenseValid_ && owner_.provisioned_ && !owner_.isServerLocked(1) && BackendAgent::effectiveStreamActive(service, 1, owner_.controlPlaneFailOpen_);
-    const auto server2Active = owner_.licenseValid_ && owner_.provisioned_ && !owner_.isServerLocked(2) && BackendAgent::effectiveStreamActive(service, 2, owner_.controlPlaneFailOpen_);
+    const auto server1Active = owner_.licenseValid_ && owner_.provisioned_ && !owner_.isServerLocked(1) && BackendAgent::effectiveStreamActive(service, 1, owner_.controlPlaneFailOpen());
+    const auto server2Active = owner_.licenseValid_ && owner_.provisioned_ && !owner_.isServerLocked(2) && BackendAgent::effectiveStreamActive(service, 2, owner_.controlPlaneFailOpen());
     const auto onDemand = jsonBool(service, "stream_on_demand", false);
     const GnssTelemetrySnapshot gnss = getGnssTelemetrySnapshot();
     const uint32_t nowMs = millis();
