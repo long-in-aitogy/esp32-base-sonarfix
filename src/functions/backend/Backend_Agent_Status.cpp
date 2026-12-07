@@ -117,13 +117,13 @@ void BackendAgent::appendSystemInfo(JsonDocument &doc, uint32_t nowMs,
     system["gnss_verification_uart1"] = sensorType_ == "Unicorecomm" || sensorType_ == "Ublox";
     system["gnss_rf_supported"] = false;
     system["gnss_verification"] = nullptr;
-    if (!gnssVerification_.isEmpty() && nowMs - gnssVerificationMs_ < 60000UL)
+    if (!commandState_.gnssVerification.isEmpty() && nowMs - commandState_.gnssVerificationMs < 60000UL)
     {
         DynamicJsonDocument verification(VERIFICATION_DOCUMENT_SIZE);
-        if (deserializeJson(verification, gnssVerification_) == DeserializationError::Ok)
+        if (deserializeJson(verification, commandState_.gnssVerification) == DeserializationError::Ok)
         {
             system["gnss_verification"].set(verification.as<JsonObjectConst>());
-            system["gnss_verification"]["age_seconds"] = (nowMs - gnssVerificationMs_) / 1000UL;
+            system["gnss_verification"]["age_seconds"] = (nowMs - commandState_.gnssVerificationMs) / 1000UL;
         }
     }
     appendStartupInfo(system);
@@ -131,10 +131,10 @@ void BackendAgent::appendSystemInfo(JsonDocument &doc, uint32_t nowMs,
     appendReceiverReadback(system, survey);
     appendResourceInfo(system, timestamp);
     appendStorageStatus(system);
-    if (!nvsInventory_.isEmpty())
+    if (!commandState_.nvsInventory.isEmpty())
     {
         DynamicJsonDocument inventory(3072);
-        if (deserializeJson(inventory, nvsInventory_) == DeserializationError::Ok)
+        if (deserializeJson(inventory, commandState_.nvsInventory) == DeserializationError::Ok)
             system["nvs"]["inventory"].set(inventory.as<JsonObjectConst>());
     }
     JsonObject deviceLock = system.createNestedObject("device_lock");
@@ -439,7 +439,7 @@ void BackendAgent::appendTransportStatus(JsonDocument &doc,
     transport["mqtt_broker"] = readPreference("MQTT_SERVER", MQTT_SERVER);
     transport["websocket_host"] = readPreference("BACKEND_HOST", BACKEND_HOST);
     transport["control_plane_fail_open"] = controlPlaneFailOpen_;
-    copyJsonObject(doc, "last_command_result", lastCommandResult_);
+    copyJsonObject(doc, "last_command_result", commandState_.lastCommandResult);
     JsonObject lastStorageAction = doc["system_info"]["nvs"].createNestedObject("last_action");
     const JsonObjectConst lastCommand = doc["last_command_result"];
     lastStorageAction["command_id"] = lastCommand["command_id"];
@@ -460,10 +460,10 @@ void BackendAgent::appendTransportStatus(JsonDocument &doc,
 
 String BackendAgent::buildStatusPayload()
 {
-    if (!nvsInventory_.isEmpty() && millis() - nvsInventoryMs_ >= 60000UL)
-        nvsInventory_.clear();
-    if (!gnssVerification_.isEmpty() && millis() - gnssVerificationMs_ >= 60000UL)
-        gnssVerification_.clear();
+    if (!commandState_.nvsInventory.isEmpty() && millis() - commandState_.nvsInventoryMs >= 60000UL)
+        commandState_.nvsInventory.clear();
+    if (!commandState_.gnssVerification.isEmpty() && millis() - commandState_.gnssVerificationMs >= 60000UL)
+        commandState_.gnssVerification.clear();
     if (!satelliteReadback_.isEmpty() && millis() - satelliteReadbackMs_ > 45000UL)
         satelliteReadback_.clear();
     if (versionReadback_.isEmpty() && receiverInfoMs_ && millis() - receiverInfoMs_ > 45000UL)
@@ -476,8 +476,8 @@ String BackendAgent::buildStatusPayload()
                             + (baseConfig_.length() > 2 ? std::min<size_t>(baseConfig_.length() * 2 + 512, CONFIG_DOCUMENT_SIZE) : 0)
                             + (serviceConfig_.length() > 2 ? std::min<size_t>(serviceConfig_.length() * 2 + 512, CONFIG_DOCUMENT_SIZE) : 0)
                             + (autoBaseProgress_.length() > 2 ? std::min<size_t>(autoBaseProgress_.length() * 2 + 1024, PROGRESS_DOCUMENT_SIZE) : 0)
-                            + (nvsInventory_.isEmpty() ? 0 : nvsInventory_.length() + 256)
-                            + (gnssVerification_.isEmpty() ? 0 : std::min<size_t>(gnssVerification_.length() + 256, VERIFICATION_DOCUMENT_SIZE))
+                            + (commandState_.nvsInventory.isEmpty() ? 0 : commandState_.nvsInventory.length() + 256)
+                            + (commandState_.gnssVerification.isEmpty() ? 0 : std::min<size_t>(commandState_.gnssVerification.length() + 256, VERIFICATION_DOCUMENT_SIZE))
                             + (satelliteReadback_.isEmpty() ? 0 : satelliteReadback_.length() + 256)
                             + (receiverInfoMs_ ? versionReadback_.length() + versionReadbackError_.length() + 256 : 0));
     const size_t serviceDocSize = serviceConfig_.length() > 2 ? std::min<size_t>(serviceConfig_.length() * 2 + 128, CONFIG_DOCUMENT_SIZE) : 256;

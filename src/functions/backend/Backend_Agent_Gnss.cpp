@@ -129,7 +129,7 @@ void verifyUnicorePosition(JsonObject result, JsonObject groups, JsonObject actu
 } // namespace
 
 bool BackendAgent::verifyUnicoreConfig(JsonObjectConst payload, const String &commandId, String &error) {
-    gnssVerification_.clear();
+    commandState_.gnssVerification.clear();
     const JsonArrayConst expectedLogs = payload["logs"].as<JsonArrayConst>();
     std::array<double, 3> wanted{};
     uint8_t selectedPort = 0;
@@ -192,8 +192,8 @@ bool BackendAgent::verifyUnicoreConfig(JsonObjectConst payload, const String &co
     else if (mismatch) state = "mismatch";
     result["state"] = state;
     if (result.overflowed()) { error = "GNSS verification result overflow"; return false; }
-    serializeJson(result, gnssVerification_);
-    gnssVerificationMs_ = millis(); markStatusDirty();
+    serializeJson(result, commandState_.gnssVerification);
+    commandState_.gnssVerificationMs = millis(); markStatusDirty();
     return true;
 }
 
@@ -330,7 +330,7 @@ bool inspectUbxPorts(JsonObjectConst inspection, JsonObject details, const uint8
 }
 
 bool BackendAgent::verifyGnssConfig(JsonObjectConst payload, const String &commandId, String &error) {
-    gnssVerification_.clear();
+    commandState_.gnssVerification.clear();
     std::array<uint8_t, 40> expectedMode{};
     std::array<uint8_t, UbxConfigVerification::MAX_KEYS * 5> expectedOutput{};
     const size_t modeLength = decodeBase64(payload["tmode_b64"] | "", expectedMode.data(), expectedMode.size());
@@ -391,8 +391,8 @@ bool BackendAgent::verifyGnssConfig(JsonObjectConst payload, const String &comma
     if (!modeRead) result["mode_error"] = modeError;
     if (!readback.outputRead) result["output_error"] = readback.outputError;
     if (result.overflowed()) { error = "GNSS verification result overflow"; return false; }
-    serializeJson(result, gnssVerification_);
-    gnssVerificationMs_ = millis();
+    serializeJson(result, commandState_.gnssVerification);
+    commandState_.gnssVerificationMs = millis();
     markStatusDirty();
     return true; // Command completion is separate from match/mismatch/unread.
 }

@@ -1,10 +1,11 @@
 """Retry persistence of confirmed Survey-In results when NVS fails."""
 from pathlib import Path
+from host_coverage import backend_agent_legacy_source
 import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-source = (root / 'src/functions/backend/Backend_Agent_Gnss.cpp').read_text()
+source = backend_agent_legacy_source((root / 'src/functions/backend/Backend_Agent_Gnss.cpp').read_text())
 method = source[source.index('void BackendAgent::saveSurveyResult('):source.index('bool BackendAgent::refreshUbloxReadback(')]
 harness = r'''
 #include <Arduino.h>

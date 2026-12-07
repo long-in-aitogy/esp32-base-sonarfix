@@ -1,9 +1,10 @@
 """Exercise real status JSON capacity with three populated configuration objects."""
 from pathlib import Path
+from host_coverage import backend_agent_legacy_source
 import subprocess
 import tempfile
 root=Path(__file__).resolve().parents[2]
-status=(root/'src/functions/backend/Backend_Agent_Status.cpp').read_text()
+status=backend_agent_legacy_source((root/'src/functions/backend/Backend_Agent_Status.cpp').read_text())
 start=status.index('    DynamicJsonDocument doc(STATUS_DOCUMENT_SIZE',status.index('String BackendAgent::buildStatusPayload('))
 end=status.index(';',start)+1
 allocation=status[start:end]

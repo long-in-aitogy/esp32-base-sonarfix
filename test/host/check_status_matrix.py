@@ -4,7 +4,7 @@ import json
 import re
 import subprocess
 import tempfile
-from host_coverage import compile_cpp, mapped, run_cpp
+from host_coverage import compile_cpp, mapped, run_cpp, backend_agent_legacy_source
 
 root = Path(__file__).resolve().parents[2]
 shim = (root / 'test/host/Arduino.h').read_text().replace('#pragma once', '')
@@ -37,6 +37,26 @@ using TaskHandle_t = void *;
 namespace GnssCmdBuilder { enum class GnssSensorType { Invalid, Ublox, Unicore }; using Command = std::vector<uint8_t>; using CommandList = std::vector<Command>; }
 constexpr size_t CONFIG_DOCUMENT_SIZE = 6144, STATUS_DOCUMENT_SIZE = 8192, VERIFICATION_DOCUMENT_SIZE = 12288, PROGRESS_DOCUMENT_SIZE = 8192;
 constexpr unsigned BACKEND_CONTROL_STALE_MS = 30000, BACKEND_CONTROL_RECOVERY_MS = 10000;
+struct BackendAgentCommandState {
+    String lastCommandResult = "{}";
+    String nvsInventory;
+    uint32_t nvsInventoryMs = 0;
+    String gnssVerification;
+    uint32_t gnssVerificationMs = 0;
+};
+namespace BackendAgentTypes {
+struct AutoBaseLocationReply;
+struct AutoBaseConfig;
+struct AutoBaseResultInput;
+struct ReferenceCheckConfig;
+struct StartupPosition;
+struct ProjectedPosition;
+}
+class BackendAgent;
+class BackendAgentCommandHandler {
+public:
+    explicit BackendAgentCommandHandler(BackendAgent &owner);
+};
 constexpr const char *AGENT_VERSION = "test", *MQTT_SERVER = "broker", *BACKEND_HOST = "backend";
 unsigned now = 10000, saves = 0;
 uint32_t millis() { return now; }
@@ -67,7 +87,8 @@ String readPreference(const char *, const String &fallback) { return fallback; }
 }
 '''
 checks = r'''
-BackendAgent::BackendAgent() = default;
+BackendAgentCommandHandler::BackendAgentCommandHandler(BackendAgent &) {}
+BackendAgent::BackendAgent() : commandHandler_(*this) {}
 BackendAgent::~BackendAgent() = default;
 bool BackendAgent::mqttConnected() const { return true; }
 bool BackendAgent::websocketConnected() const { return false; }
@@ -86,9 +107,9 @@ int main() {
                 agent.navigation_.valid = true; agent.navigation_.haccMm = 12;
                 agent.satelliteReadback_ = "satellites"; agent.satelliteReadbackMs_ = 9000;
                 agent.versionReadback_ = "version"; agent.receiverInfoMs_ = 9000;
-                agent.gnssVerification_ = R"({"state":"match"})"; agent.gnssVerificationMs_ = 9000;
-                agent.nvsInventory_ = R"({"entries":[]})"; agent.nvsInventoryMs_ = 9000;
-                agent.lastCommandResult_ = R"({"command_id":"check","status":"success","detail":"ok"})";
+                agent.commandState_.gnssVerification = R"({"state":"match"})"; agent.commandState_.gnssVerificationMs = 9000;
+                agent.commandState_.nvsInventory = R"({"entries":[]})"; agent.commandState_.nvsInventoryMs = 9000;
+                agent.commandState_.lastCommandResult = R"({"command_id":"check","status":"success","detail":"ok"})";
                 agent.autoBaseProgress_ = R"({"phase":"ready_for_review","fixed_samples_only":true,"conversion_report":{"k0":0.9999}})";
                 std::cout << agent.buildStatusPayload() << '\n';
             }
