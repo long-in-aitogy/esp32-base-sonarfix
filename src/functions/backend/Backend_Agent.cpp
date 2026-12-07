@@ -138,7 +138,7 @@ void initializeBackendGsmClient()
     (void)backendWebsocketGsmClient();
 }
 
-BackendAgent::BackendAgent() : commandHandler_(*this) {}
+BackendAgent::BackendAgent() : commandHandler_(*this), statusBuilder_(*this) {}
 BackendAgent::~BackendAgent() = default;
 
 BackendAgentCommandHandler::BackendAgentCommandHandler(BackendAgent &owner) : owner_(owner) {}
@@ -186,9 +186,9 @@ void BackendAgent::begin()
 #endif
     // Initialize the WebSocket endpoint with the restored device identity and token.
     setupWebsocket();
-    lastStatusMs_ = 0;
+    status_.lastPublishedMs = 0;
     lastControlCheckMs_ = millis();
-    statusDirty_ = true;
+    status_.dirty = true;
     workflowCancelRequested_ = false;
     workflowTask_ = nullptr;
 }
@@ -378,18 +378,18 @@ void BackendAgent::publishStatus(bool force)
 {
     if (serialNumber_.isEmpty())
         return;
-    if (statusDirty_)
+    if (status_.dirty)
         force = true;
-    if (!force && millis() - lastStatusMs_ < BACKEND_STATUS_INTERVAL_MS)
+    if (!force && millis() - status_.lastPublishedMs < BACKEND_STATUS_INTERVAL_MS)
     {
         return;
     }
-    statusDirty_ = false;
-    if (statusSequence_ == 0)
+    status_.dirty = false;
+    if (status_.sequence == 0)
         controlPlaneArmedMs_ = millis();
-    lastStatusMs_ = millis();
-    ++statusSequence_;
-    const auto payload = buildStatusPayload();
+    status_.lastPublishedMs = millis();
+    ++status_.sequence;
+    const auto payload = statusBuilder_.buildStatusPayload();
     if (payload.isEmpty())
     {
         Serial.println("[BACKEND][ERROR] Cannot build complete status payload");
@@ -398,13 +398,13 @@ void BackendAgent::publishStatus(bool force)
     if (mqttConnected())
     {
         const auto sent = mqttClient().publish(statusTopic().c_str(), payload.c_str(), true);
-        if (!sent || !statusPublishConfirmed_)
+        if (!sent || !status_.publishConfirmed)
         {
             Serial.printf("[BACKEND][MQTT] STATUS %s topic=%s bytes=%u\n",
                           sent ? "SENT" : "FAILED", statusTopic().c_str(),
                           payload.length());
         }
-        statusPublishConfirmed_ = sent;
+        status_.publishConfirmed = sent;
     }
     if (websocketConnected())
     {
@@ -419,13 +419,13 @@ void BackendAgent::publishStatus(bool force)
 
 String BackendAgent::lwtPayload() const
 {
-    return buildLwtPayload();
+    return statusBuilder_.buildLwtPayload();
 }
 
 void BackendAgent::onMqttConnected()
 {
     mqttConnected_ = true;
-    statusPublishConfirmed_ = false;
+    status_.publishConfirmed = false;
     Serial.println("[BACKEND][MQTT] Kenh MQTT san sang nhan lenh.");
     publishStatus(true);
 }
@@ -433,7 +433,7 @@ void BackendAgent::onMqttConnected()
 void BackendAgent::onNetworkChanged()
 {
     onMqttDisconnected();
-    statusDirty_ = true;
+    status_.dirty = true;
     refreshWebsocket();
 }
 
@@ -568,7 +568,7 @@ void BackendAgent::evaluateControlPlaneFailover()
         recoveryStartedMs_ = 0;
         return;
     }
-    if (statusSequence_ <= 0 || workflowActive())
+    if (status_.sequence <= 0 || workflowActive())
         return;
 
     const uint32_t now = millis();
@@ -582,7 +582,7 @@ void BackendAgent::evaluateControlPlaneFailover()
     if (!controlPlaneFailOpen_ && mqttStale && websocketStale)
     {
         controlPlaneFailOpen_ = true;
-        failOpenEntrySequence_ = statusSequence_;
+        failOpenEntrySequence_ = status_.sequence;
         recoveryStartedMs_ = 0;
         Serial.println("[BACKEND][FAIL-SAFE] MQTT va WebSocket ACK deu stale; mo stream RTCM.");
         setupNTRIP();
@@ -667,7 +667,7 @@ void BackendAgent::handleControlAck(const String &source, const String &message,
         return;
     if (doc["type"] != "control_plane_ack")
         return;
-    if (doc["status_boot_id"].as<String>() != statusBootId_)
+    if (doc["status_boot_id"].as<String>() != status_.bootId)
         return;
     if (doc["serial"].as<String>() != serialNumber_)
         return;

@@ -229,7 +229,7 @@ void BackendAgent::loadPreferences()
     std::array<char, 40> bootId = {};
     snprintf(bootId.data(), bootId.size(), "%s-%08lx", serialNumber_.c_str(),
              static_cast<unsigned long>(bootCounter));
-    statusBootId_ = String(bootId.data());
+    status_.bootId = String(bootId.data());
     agentState_ = normalAgentState();
 }
 
