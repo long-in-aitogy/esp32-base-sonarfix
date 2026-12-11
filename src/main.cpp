@@ -100,8 +100,8 @@ static void syncClockFromCellular()
         int hour = 0;
         int minute = 0;
         int second = 0;
-        if (float timezone = 0;
-            getModem().getNetworkTime(&year, &month, &day, &hour, &minute, &second, &timezone) && year >= 2024)
+        if (float modemTimezoneHours = 0;
+            getModem().getNetworkTime(&year, &month, &day, &hour, &minute, &second, &modemTimezoneHours) && year >= 2024)
         {
             struct tm local = {};
             local.tm_year = year - 1900;
@@ -110,7 +110,7 @@ static void syncClockFromCellular()
             local.tm_hour = hour;
             local.tm_min = minute;
             local.tm_sec = second;
-            const time_t utc = mktime(&local) - static_cast<time_t>(timezone * 3600.0f);
+            const time_t utc = mktime(&local) - static_cast<time_t>(modemTimezoneHours * 3600.0f);
             const timeval now = {utc, 0};
             if (settimeofday(&now, nullptr) == 0) return;
         }

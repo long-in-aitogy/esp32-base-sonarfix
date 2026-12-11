@@ -498,9 +498,12 @@ void BackendAgentTransport::drainDataQueues()
         }
         if (!delivered && owner_->websocketConnected())
         {
+            std::array<char, MAX_NMEA_PACKET> payload;
+            std::memcpy(payload.data(), nmea.data.data(), nmea.length + 1U);
+            const char *payloadText = payload.data();
             DynamicJsonDocument message(1024);
             message["type"] = "nmea_update";
-            message["payload"] = reinterpret_cast<const char *>(nmea.data.data());
+            message["payload"] = payloadText;
             String serialized;
             serializeJson(message, serialized);
             delivered = owner_->websocket_->sendText(serialized);
