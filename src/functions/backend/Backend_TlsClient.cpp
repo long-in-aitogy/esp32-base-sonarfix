@@ -121,8 +121,7 @@ size_t BackendTlsClient::write(const uint8_t *buffer, size_t size) {
 int BackendTlsClient::available() {
     if (!active_) return 0;
     if (peeked_ >= 0) return 1;
-    const auto pending = static_cast<int>(mbedtls_ssl_get_bytes_avail(&ssl_));
-    if (pending > 0) return pending;
+    if (const int pending = static_cast<int>(mbedtls_ssl_get_bytes_avail(&ssl_)); pending > 0) return pending;
     return transport_.available() > 0 ? 1 : 0;
 }
 
