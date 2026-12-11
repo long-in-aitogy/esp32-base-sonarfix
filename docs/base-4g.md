@@ -110,15 +110,17 @@ hỗ trợ của Unicore.
    ATG MQTT SET USER <mqtt-user>
    ATG MQTT SET PASS <mqtt-password>
    ATG ESP SET BACKEND HOST <backend-host>
-   ATG ESP SET BACKEND PORT 8000
    ATG ESP SET CONNECTION 4G
    ```
 
    ATG tách tham số theo dấu cách nên SSID, mật khẩu, host và topic không được
-   chứa khoảng trắng. `MQTT SET PORT` và `NTRIP SET CSTRPORT` chưa được firmware
+   chứa khoảng trắng. WSS tới backend dùng TLS trên cổng 443 cố định; lệnh
+   `ATG ESP SET BACKEND PORT 443` chỉ để chuẩn hóa cài đặt cũ trong NVS.
+   `MQTT SET PORT` và `NTRIP SET CSTRPORT` chưa được firmware
    kiểm tra miền trước khi ép sang `uint16_t`; chỉ gửi số trong khoảng 1-65535.
-   Lệnh cuối khởi động lại để áp dụng. Kênh WebSocket hiện dùng `ws`, không hỗ
-   trợ `wss`; MQTT vẫn là kênh quản lý khi không dùng được WebSocket. Host/port
+   Lệnh cuối khởi động lại để áp dụng. Kênh WebSocket dùng `wss` với xác thực
+   TLS; MQTT vẫn là kênh quản lý khi không dùng được WebSocket. Host cần là
+   hostname có chứng chỉ hợp lệ. Cổng WSS luôn là 443.
    phải trỏ tới endpoint thiết bị thực tế của CORS, không phải URL trang web.
 
 3. Lấy serial `esp_...` từ log `[BACKEND] Device Serial`. Trên CORS, tìm thiết

@@ -337,8 +337,8 @@ cmd_action_t handleEspValueSet(const std::vector<String> &cmdWords) {
     }
     if (setting != "BACKEND PORT") return cmd_action_t::CMD_ACTION_NONE;
     const auto port = cmdWords[3].toInt();
-    if (port < 1 || port > 65535) {
-        Serial.println("[BACKEND] Port must be 1..65535.");
+    if (port != BACKEND_WEBSOCKET_PORT) {
+        Serial.println("[BACKEND] Secure WebSocket port is fixed at 443.");
         return cmd_action_t::CMD_ACTION_NONE;
     }
     return cmd_helper::saveUShortPreference("BACKEND_PORT", static_cast<uint16_t>(port));

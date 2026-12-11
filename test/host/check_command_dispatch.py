@@ -16,6 +16,7 @@ harness = r'''
 #include <vector>
 #include "hardware/Wifi_Credentials.h"
 enum class cmd_action_t { CMD_ACTION_NONE, CMD_ACTION_ESP_RESTART, CMD_ACTION_HANDLED };
+inline constexpr uint16_t BACKEND_WEBSOCKET_PORT = 443;
 struct { bool active = false; int calls = 0; bool workflowActive() { return active; }
          bool applyRoverMode() { ++calls; return true; } } backendAgentStub;
 auto &backendAgent() { return backendAgentStub; }

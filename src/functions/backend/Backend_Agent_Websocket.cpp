@@ -107,7 +107,7 @@ void BackendAgentWebsocket::disconnect(bool permanent)
     nextAttemptMs_ = millis() + (permanent ? 60000UL : 10000UL);
     if (owner_)
     {
-        owner_->transport_.setWebsocketConnected(false);
+        owner_->websocketConnected_ = false;
     }
 }
 
@@ -230,7 +230,7 @@ void BackendAgentWebsocket::connectNow()
     lastPingMs_ = millis();
     if (owner_)
     {
-        owner_->transport_.setWebsocketConnected(true);
+        owner_->websocketConnected_ = true;
         Serial.println("[BACKEND][WS] WebSocket da ket noi.");
         owner_->publishStatus(true);
     }

@@ -1,6 +1,7 @@
 #include "functions/backend/Backend_Agent.h"
 #include "functions/backend/Backend_Agent_Internal.h"
 #include "functions/backend/Backend_Agent_Websocket.h"
+#include "functions/backend/Backend_TlsClient.h"
 
 #include "Prog_Config.h"
 #include "functions/mqtt/MQTT_Manager.h"
@@ -120,15 +121,17 @@ namespace BackendAgentInternal
 namespace
 {
 #if BACKEND_WEBSOCKET_ENABLED
-    WiFiClient &backendWebsocketWifiClient()
+    BackendTlsClient &backendWebsocketWifiClient()
     {
-        static WiFiClient client;
+        static WiFiClient transport;
+        static BackendTlsClient client(transport);
         return client;
     }
 #endif
-    TinyGsmClient &backendWebsocketGsmClient()
+    BackendTlsClient &backendWebsocketGsmClient()
     {
-        static TinyGsmClient client(getModem(), 3);
+        static TinyGsmClient transport(getModem(), 3);
+        static BackendTlsClient client(transport);
         return client;
     }
 }
@@ -495,9 +498,12 @@ void BackendAgentTransport::drainDataQueues()
         }
         if (!delivered && owner_->websocketConnected())
         {
+            std::array<char, MAX_NMEA_PACKET> payload;
+            std::memcpy(payload.data(), nmea.data.data(), nmea.length + 1U);
+            const char *payloadText = payload.data();
             DynamicJsonDocument message(1024);
             message["type"] = "nmea_update";
-            message["payload"] = reinterpret_cast<const char *>(nmea.data.data());
+            message["payload"] = payloadText;
             String serialized;
             serializeJson(message, serialized);
             delivered = owner_->websocket_->sendText(serialized);
@@ -530,9 +536,13 @@ void BackendAgentTransport::setupWebsocket() const
 #if BACKEND_WEBSOCKET_ENABLED
     if (!owner_->websocket_)
         return;
-    const auto host = readPreference("BACKEND_HOST", BACKEND_HOST);
-    appPrefs().begin("myPrefs", true);
-    const uint16_t port = appPrefs().getUShort("BACKEND_PORT", BACKEND_WEBSOCKET_PORT);
+    auto host = readPreference("BACKEND_HOST", BACKEND_HOST);
+    if (host.isEmpty() || host.equalsIgnoreCase("cors.aitogy.com") || host.equalsIgnoreCase("aitogy.asia"))
+        host = BACKEND_HOST;
+    constexpr uint16_t port = BACKEND_WEBSOCKET_PORT;
+    appPrefs().begin("myPrefs", false);
+    if (appPrefs().getUShort("BACKEND_PORT", port) != port)
+        appPrefs().putUShort("BACKEND_PORT", port);
     appPrefs().end();
     const auto path = String("/ws/pi/") + owner_->serialNumber_ + (owner_->licenseToken_.isEmpty() ? String() : String("?token=") + urlEncode(owner_->licenseToken_));
     if (isWifiConnection())
