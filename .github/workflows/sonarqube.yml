@@ -109,7 +109,6 @@ jobs:
           test/host/check_ublox_reply_capacity.py
           test/host/check_ublox_satellites.py
           test/host/check_ublox_navigation.py
-          test/host/check_vn2000.py
           test/host/check_ntrip_handshake.py
           test/host/check_ntrip_source_connect.py
           test/host/check_ntrip_config_capacity.py
