@@ -69,10 +69,10 @@ inline constexpr char MQTT_USER[] = "mqttUser";
 inline constexpr char MQTT_PASS[] = "MqttPassword123$%^";
 
 // Firmware version and backend connection/status defaults.
-// Backend host and port can be overridden in Preferences.
+// Backend hostname may be overridden in Preferences; WSS always uses TLS port 443.
 inline constexpr char AGENT_VERSION[] = "V2.4.2";
 inline constexpr char BACKEND_HOST[] = "base.aitogy.com";
-inline constexpr uint16_t BACKEND_WEBSOCKET_PORT = 8000;
+inline constexpr uint16_t BACKEND_WEBSOCKET_PORT = 443;
 inline constexpr uint32_t BACKEND_STATUS_INTERVAL_MS = 5000;
 inline constexpr uint32_t BACKEND_CONTROL_STALE_MS = 45000;
 inline constexpr uint32_t BACKEND_CONTROL_RECOVERY_MS = 5000;

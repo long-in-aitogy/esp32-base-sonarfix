@@ -14,7 +14,7 @@ Loại GNSS được cấu hình từ CORS; cùng một firmware hỗ trợ cả
 - **Giám sát tài nguyên phần cứng (Telemetry)**: Báo cáo dung lượng RAM Heap (Bytes, KB, MB, %) và bộ nhớ Flash Disk lên CORS Dashboard thời gian thực.
 - **NTRIP Client & Gửi GGA định kỳ**: Tự động gửi câu GGA tức thì khi kết nối và nhắc lại định kỳ 5 giây/lần lên Caster để duy trì kết nối VRS/Auto Base.
 - **Khóa trạm linh hoạt (Scoped Station Lock)**: Hỗ trợ khóa riêng lẻ từng server xuất RTCM (server 1 hoặc server 2) hoặc khóa toàn bộ thiết bị, lưu trạng thái an toàn trong Flash NVS.
-- **MQTT & WebSocket Song song**: Hỗ trợ giao tiếp 2 chiều với CORS Dashboard qua cả MQTT và WebSocket. Cổng WebSocket cấu hình linh hoạt qua NVS.
+- **MQTT & WebSocket song song**: Hỗ trợ giao tiếp 2 chiều với backend qua MQTT và WebSocket bảo mật TLS. WebSocket dùng cổng HTTPS/WSS 443.
 
 ## Yêu cầu môi trường và thiết bị
 - Môi trường phát triển: PlatformIO IDE hoặc bất kỳ IDE nào hỗ trợ PlatformIO.

@@ -7,6 +7,9 @@
 #include "functions/mqtt/MQTT_Manager.h"
 
 #include <time.h>
+#include <sys/time.h>
+#include "hardware/Connection_type.h"
+#include "hardware/Sim_handler.h"
 #include "esp_bt.h"
 
 // ================= ĐỊNH NGHĨA CÁC BIẾN TOÀN CỤC =================
@@ -85,6 +88,31 @@ __attribute__((noreturn)) void taskMQTT([[maybe_unused]] void *parameter);
 __attribute__((noreturn)) void taskSerialCommand([[maybe_unused]] void *parameter);
 
 /** @brief Implements setup. */
+static void syncClockFromCellular()
+{
+    setenv("TZ", "UTC0", 1);
+    tzset();
+    for (uint8_t attempt = 0; attempt < 4 && time(nullptr) < 1730000000; ++attempt)
+    {
+        int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
+        float timezone = 0;
+        if (getModem().getNetworkTime(&year, &month, &day, &hour, &minute, &second, &timezone) && year >= 2024)
+        {
+            struct tm local = {};
+            local.tm_year = year - 1900;
+            local.tm_mon = month - 1;
+            local.tm_mday = day;
+            local.tm_hour = hour;
+            local.tm_min = minute;
+            local.tm_sec = second;
+            const time_t utc = mktime(&local) - static_cast<time_t>(timezone * 3600.0f);
+            const timeval now = {utc, 0};
+            if (settimeofday(&now, nullptr) == 0) return;
+        }
+        delay(1000);
+    }
+}
+
 void setup()
 {
     static RtcmState rtcmState;
@@ -227,6 +255,7 @@ void setup()
 
     Serial.println("[SETUP] Ket noi mang thanh cong!");
     logNetworkStatus(true);
+    if (isGsmConnection()) syncClockFromCellular();
     configTime(0, 0, "pool.ntp.org", "time.google.com");
 
     Serial.println("[SETUP] Task MQTT: Quan ly ket noi MQTT va callback.");
