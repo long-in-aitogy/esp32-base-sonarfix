@@ -94,9 +94,14 @@ static void syncClockFromCellular()
     tzset();
     for (uint8_t attempt = 0; attempt < 4 && time(nullptr) < 1730000000; ++attempt)
     {
-        int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
-        float timezone = 0;
-        if (getModem().getNetworkTime(&year, &month, &day, &hour, &minute, &second, &timezone) && year >= 2024)
+        int year = 0;
+        int month = 0;
+        int day = 0;
+        int hour = 0;
+        int minute = 0;
+        int second = 0;
+        if (float timezone = 0;
+            getModem().getNetworkTime(&year, &month, &day, &hour, &minute, &second, &timezone) && year >= 2024)
         {
             struct tm local = {};
             local.tm_year = year - 1900;

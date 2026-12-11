@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <Client.h>
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/entropy.h>
@@ -10,6 +11,10 @@ class BackendTlsClient final : public Client {
 public:
     explicit BackendTlsClient(Client &transport);
     ~BackendTlsClient() override;
+    BackendTlsClient(const BackendTlsClient &) = delete;
+    BackendTlsClient &operator=(const BackendTlsClient &) = delete;
+
+    using Print::write;
 
     int connect(IPAddress ip, uint16_t port) override;
     int connect(const char *host, uint16_t port) override;
@@ -22,7 +27,7 @@ public:
     void flush() override;
     void stop() override;
     uint8_t connected() override;
-    operator bool() override;
+    explicit operator bool() override;
 
 private:
     static int sendBio(void *context, const unsigned char *buffer, size_t size);

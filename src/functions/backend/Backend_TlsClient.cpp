@@ -42,9 +42,9 @@ void BackendTlsClient::resetTls() {
 }
 
 int BackendTlsClient::connect(IPAddress ip, uint16_t port) {
-    char host[16] = {};
-    snprintf(host, sizeof(host), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
-    return connect(host, port);
+    std::array<char, 16> host = {};
+    snprintf(host.data(), host.size(), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+    return connect(host.data(), port);
 }
 
 int BackendTlsClient::connect(const char *host, uint16_t port) {
@@ -99,7 +99,7 @@ int BackendTlsClient::receiveBio(void *context, unsigned char *buffer, size_t si
     auto *client = static_cast<BackendTlsClient *>(context);
     if (!client->transport_.connected()) return 0;
     if (client->transport_.available() <= 0) return MBEDTLS_ERR_SSL_WANT_READ;
-    const int received = client->transport_.read(buffer, size);
+    const auto received = client->transport_.read(buffer, size);
     return received > 0 ? received : MBEDTLS_ERR_SSL_WANT_READ;
 }
 
@@ -121,8 +121,9 @@ size_t BackendTlsClient::write(const uint8_t *buffer, size_t size) {
 int BackendTlsClient::available() {
     if (!active_) return 0;
     if (peeked_ >= 0) return 1;
-    const int pending = static_cast<int>(mbedtls_ssl_get_bytes_avail(&ssl_));
-    return pending > 0 ? pending : (transport_.available() > 0 ? 1 : 0);
+    const auto pending = static_cast<int>(mbedtls_ssl_get_bytes_avail(&ssl_));
+    if (pending > 0) return pending;
+    return transport_.available() > 0 ? 1 : 0;
 }
 
 int BackendTlsClient::read() {
