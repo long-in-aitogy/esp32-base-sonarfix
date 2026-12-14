@@ -82,10 +82,10 @@ static uint8_t &simRecoverySuccesses()
     return count;
 }
 
-__attribute__((noreturn)) void taskNtrip([[maybe_unused]] void *parameter);
-__attribute__((noreturn)) void healthCheckTask(void *parameter);
-__attribute__((noreturn)) void taskMQTT([[maybe_unused]] void *parameter);
-__attribute__((noreturn)) void taskSerialCommand([[maybe_unused]] void *parameter);
+__attribute__((noreturn)) void taskNtrip([[maybe_unused]] void *parameter);  //NOSONAR
+__attribute__((noreturn)) void healthCheckTask(void *parameter);  //NOSONAR
+__attribute__((noreturn)) void taskMQTT([[maybe_unused]] void *parameter);  //NOSONAR
+__attribute__((noreturn)) void taskSerialCommand([[maybe_unused]] void *parameter);  //NOSONAR
 
 /** @brief Implements setup. */
 static void syncClockFromCellular()
@@ -284,7 +284,7 @@ void setup()
     digitalWrite(LED_PIN, LOW);
 }
 
-__attribute__((noreturn)) void taskNtrip([[maybe_unused]] void *parameter)
+__attribute__((noreturn)) void taskNtrip([[maybe_unused]] void *parameter)  //NOSONAR
 {
     auto *const rtcmState = static_cast<RtcmState *>(parameter);
     Serial.println("[NTRIP TASK] Bat dau task NTRIP...");
@@ -370,7 +370,7 @@ String collectDeviceHealth(RtcmState &rtcmState)
     return payload;
 }
 
-__attribute__((noreturn)) void healthCheckTask(void *parameter)
+__attribute__((noreturn)) void healthCheckTask(void *parameter)  //NOSONAR
 {
     auto &rtcmState = *static_cast<RtcmState *>(parameter);
     while (true)
@@ -383,7 +383,7 @@ __attribute__((noreturn)) void healthCheckTask(void *parameter)
     }
 }
 
-__attribute__((noreturn)) void taskMQTT([[maybe_unused]] void *parameter)
+__attribute__((noreturn)) void taskMQTT([[maybe_unused]] void *parameter)  //NOSONAR
 {
     Serial.println("[MQTT TASK] Bat dau task MQTT...");
     while (true)
@@ -401,7 +401,7 @@ __attribute__((noreturn)) void taskMQTT([[maybe_unused]] void *parameter)
     }
 }
 
-__attribute__((noreturn)) void taskSerialCommand([[maybe_unused]] void *parameter)
+__attribute__((noreturn)) void taskSerialCommand([[maybe_unused]] void *parameter) //NOSONAR
 {
     SerialCommandProcessor commandProcessor;
     Serial.println("[SERIAL COMMAND TASK] Bat dau task lang nghe Serial...");

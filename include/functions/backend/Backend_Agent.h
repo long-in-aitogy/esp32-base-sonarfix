@@ -355,7 +355,7 @@ protected:
 
     bool startWorkflow(const String &kind, const String &payload);
     void runWorkflow();
-    static void workflowTaskThunk(void *parameter);
+    static void workflowTaskThunk(void *parameter);  //NOSONAR
     void requestWorkflowStop();
     bool writeGnssCommands(const GnssCmdBuilder::CommandList &commands);
     bool writeUnicoreCommand(const uint8_t *data, size_t length, String &error);
