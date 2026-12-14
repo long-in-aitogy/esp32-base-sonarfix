@@ -28,7 +28,7 @@ initializers = [
     ('src/functions/ntrip/ntrip_common.cpp', 'TinyGsmClient &gsmNtripClient1()'),
     ('src/functions/ntrip/ntrip_common.cpp', 'TinyGsmClient &gsmNtripClient2()'),
     ('src/functions/ntrip/ntrip_common.cpp', 'void initializeGsmClients()'),
-    ('src/functions/backend/Backend_Agent.cpp', 'TinyGsmClient &backendWebsocketGsmClient()'),
+    ('src/functions/backend/Backend_Agent.cpp', 'BackendTlsClient &backendWebsocketGsmClient()'),
     ('src/functions/backend/Backend_Agent.cpp', 'void initializeBackendGsmClient()'),
 ]
 parts = [function(*entry) for entry in initializers]
@@ -42,6 +42,7 @@ struct TinyGsm { explicit TinyGsm(int &) { ++modemCount; } };
 struct TinyGsmClient {
     TinyGsmClient(TinyGsm &, int mux) { assert(modemCount == 1); ++clientCounts[mux]; }
 };
+struct BackendTlsClient { explicit BackendTlsClient(TinyGsmClient &) {} };
 using MqttGsmClient = TinyGsmClient;
 '''
 program = harness + parts[0] + '\n' + '\n'.join(parts[1:4])

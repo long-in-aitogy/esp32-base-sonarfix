@@ -155,7 +155,7 @@ with tempfile.TemporaryDirectory(prefix='esp-vn2000-') as directory:
         for message, packet in zip((1021, 1023, 1025), frames):
             namespace[f'_decode_type{message}'](packet, shifted)
         shifted.k0 = scale
-        shifted.resN, shifted.resE, shifted.resHS = 0.25, -0.75, 1.5
+        shifted.res_n, shifted.res_e, shifted.res_hs = 0.25, -0.75, 1.5
         expected_cases.append(namespace['_transform_itrf_to_vn2000_neh_and_llh'](21.08499, 105.786656, -8.0624, shifted))
     expected_cases.append(expected)
     assert len(actual) == 18
@@ -173,9 +173,9 @@ software = namespace['_transform_itrf_to_vn2000_neh_and_llh'](21.084988, 105.786
 for actual, expected in zip(software[:3], (2331863.4065, 581516.0764, 15.2749)):
     assert abs(actual - expected) < 0.0001
 # CORS parameters and residuals produce a different NEh from the same raw LLH.
-for key, value in dict(dX=192.604, dY=37.189, dZ=111.134, rX=0.0234, rY=-0.02762, rZ=0.01152,
-                       kT=1.00000008613, res_update=True, resB=9.55082951785786e-9,
-                       resL=1.090830782496456e-9, resH=1.75275).items():
+for key, value in dict(dx=192.604, dy=37.189, dz=111.134, rx=0.0234, ry=-0.02762, rz=0.01152,
+                       kt=1.00000008613, res_update=True, res_b=9.55082951785786e-9,
+                       res_l=1.090830782496456e-9, res_h=1.75275).items():
     setattr(reference, key, value)
 reference.l0 = math.radians(9545454545 * 1.1e-8)
 caster = namespace['_transform_itrf_to_vn2000_neh_and_llh'](21.084988, 105.7866608046, -9.7862, reference)
