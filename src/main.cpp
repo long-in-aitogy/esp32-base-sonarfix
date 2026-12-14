@@ -7,6 +7,9 @@
 #include "functions/mqtt/MQTT_Manager.h"
 
 #include <time.h>
+#include <sys/time.h>
+#include "hardware/Connection_type.h"
+#include "hardware/Sim_handler.h"
 #include "esp_bt.h"
 
 // ================= ĐỊNH NGHĨA CÁC BIẾN TOÀN CỤC =================
@@ -79,12 +82,42 @@ static uint8_t &simRecoverySuccesses()
     return count;
 }
 
-__attribute__((noreturn)) void taskNtrip([[maybe_unused]] void *parameter);
-__attribute__((noreturn)) void healthCheckTask(void *parameter);
-__attribute__((noreturn)) void taskMQTT([[maybe_unused]] void *parameter);
-__attribute__((noreturn)) void taskSerialCommand([[maybe_unused]] void *parameter);
+__attribute__((noreturn)) void taskNtrip([[maybe_unused]] void *parameter);  //NOSONAR
+__attribute__((noreturn)) void healthCheckTask(void *parameter);  //NOSONAR
+__attribute__((noreturn)) void taskMQTT([[maybe_unused]] void *parameter);  //NOSONAR
+__attribute__((noreturn)) void taskSerialCommand([[maybe_unused]] void *parameter);  //NOSONAR
 
 /** @brief Implements setup. */
+static void syncClockFromCellular()
+{
+    setenv("TZ", "UTC0", 1);
+    tzset();
+    for (uint8_t attempt = 0; attempt < 4 && time(nullptr) < 1730000000; ++attempt)
+    {
+        int year = 0;
+        int month = 0;
+        int day = 0;
+        int hour = 0;
+        int minute = 0;
+        int second = 0;
+        if (float modemTimezoneHours = 0;
+            getModem().getNetworkTime(&year, &month, &day, &hour, &minute, &second, &modemTimezoneHours) && year >= 2024)
+        {
+            struct tm local = {};
+            local.tm_year = year - 1900;
+            local.tm_mon = month - 1;
+            local.tm_mday = day;
+            local.tm_hour = hour;
+            local.tm_min = minute;
+            local.tm_sec = second;
+            const time_t utc = mktime(&local) - static_cast<time_t>(modemTimezoneHours * 3600.0f);
+            const timeval now = {utc, 0};
+            if (settimeofday(&now, nullptr) == 0) return;
+        }
+        delay(1000);
+    }
+}
+
 void setup()
 {
     static RtcmState rtcmState;
@@ -227,6 +260,7 @@ void setup()
 
     Serial.println("[SETUP] Ket noi mang thanh cong!");
     logNetworkStatus(true);
+    if (isGsmConnection()) syncClockFromCellular();
     configTime(0, 0, "pool.ntp.org", "time.google.com");
 
     Serial.println("[SETUP] Task MQTT: Quan ly ket noi MQTT va callback.");
@@ -250,7 +284,7 @@ void setup()
     digitalWrite(LED_PIN, LOW);
 }
 
-__attribute__((noreturn)) void taskNtrip([[maybe_unused]] void *parameter)
+__attribute__((noreturn)) void taskNtrip([[maybe_unused]] void *parameter)  //NOSONAR
 {
     auto *const rtcmState = static_cast<RtcmState *>(parameter);
     Serial.println("[NTRIP TASK] Bat dau task NTRIP...");
@@ -336,7 +370,7 @@ String collectDeviceHealth(RtcmState &rtcmState)
     return payload;
 }
 
-__attribute__((noreturn)) void healthCheckTask(void *parameter)
+__attribute__((noreturn)) void healthCheckTask(void *parameter)  //NOSONAR
 {
     auto &rtcmState = *static_cast<RtcmState *>(parameter);
     while (true)
@@ -349,7 +383,7 @@ __attribute__((noreturn)) void healthCheckTask(void *parameter)
     }
 }
 
-__attribute__((noreturn)) void taskMQTT([[maybe_unused]] void *parameter)
+__attribute__((noreturn)) void taskMQTT([[maybe_unused]] void *parameter)  //NOSONAR
 {
     Serial.println("[MQTT TASK] Bat dau task MQTT...");
     while (true)
@@ -367,7 +401,7 @@ __attribute__((noreturn)) void taskMQTT([[maybe_unused]] void *parameter)
     }
 }
 
-__attribute__((noreturn)) void taskSerialCommand([[maybe_unused]] void *parameter)
+__attribute__((noreturn)) void taskSerialCommand([[maybe_unused]] void *parameter) //NOSONAR
 {
     SerialCommandProcessor commandProcessor;
     Serial.println("[SERIAL COMMAND TASK] Bat dau task lang nghe Serial...");

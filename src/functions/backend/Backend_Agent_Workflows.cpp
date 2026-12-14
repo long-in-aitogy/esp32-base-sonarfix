@@ -162,7 +162,7 @@ void BackendAgentWorkflowRuntime::requestWorkflowStop()
 }
 
 // FreeRTOS TaskFunction_t requires void*. startWorkflow passes this as the context.
-void BackendAgentWorkflowRuntime::workflowTaskThunk(void *parameter)
+void BackendAgentWorkflowRuntime::workflowTaskThunk(void *parameter) //NOSONAR
 {
     if (auto *agent = static_cast<BackendAgent *>(parameter); agent)
     {

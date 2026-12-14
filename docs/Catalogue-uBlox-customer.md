@@ -39,7 +39,7 @@ Bản u-blox dùng receiver hỗ trợ các lệnh cấu hình mà firmware tạ
 | Kết nối mạng | 4G; có thể chuyển Wi-Fi bằng ATG. |
 | APN | v-internet; thay theo SIM thực tế. |
 | MQTT broker mặc định | 45.117.179.134:1883; phải khớp hệ thống CORS đang triển khai. |
-| Backend WebSocket | base.aitogy.com:8000, giao thức ws; cần endpoint thiết bị thực sự truy cập được. |
+| Backend WebSocket | `base.aitogy.com:443`, giao thức `wss` với xác thực TLS. |
 | Caster dự phòng trong cấu hình mặc định | aitogy.com.vn:2101, mountpoint /test; không phải thông tin cấp phát cho mọi khách hàng. |
 | Kênh quản lý chính | Topic theo serial esp_... do thiết bị tạo; quản trị viên cấp quyền trên CORS. |
 | Trạng thái backend | Chu kỳ mặc định 5 giây; kết nối mạng có thể làm chậm việc gửi. |
@@ -65,7 +65,6 @@ ATG MQTT SET PORT 1883
 ATG MQTT SET USER <mqtt_user>
 ATG MQTT SET PASS <mqtt_password>
 ATG ESP SET BACKEND HOST <backend_host>
-ATG ESP SET BACKEND PORT 8000
 ATG ESP SET CONNECTION 4G
 ```
 
@@ -155,7 +154,7 @@ ATG dùng để cấu hình kết nối và hỗ trợ kỹ thuật. Ưu tiên C
 | `ATG ESP SET 4G USER <user>` | Lưu tên đăng nhập APN khi nhà mạng yêu cầu. |
 | `ATG ESP SET 4G PASS <password>` | Lưu mật khẩu APN khi nhà mạng yêu cầu. |
 | `ATG ESP SET BACKEND HOST <host>` | Lưu hostname/IP của endpoint WebSocket, không kèm scheme hoặc đường dẫn. |
-| `ATG ESP SET BACKEND PORT <port>` | Lưu cổng WebSocket; chấp nhận 1-65535. |
+| `ATG ESP SET BACKEND PORT 443` | Giữ cổng WebSocket bảo mật cố định ở 443; cổng cũ trong NVS tự được chuẩn hóa khi khởi động. |
 
 ### 7.2 MQTT và NTRIP phát
 
@@ -238,7 +237,7 @@ Không gửi chuỗi ASCII MODE BASE của Unicore vào receiver u-blox. u-blox 
 | Không thấy log console | Đúng cổng USB/driver, 115200 baud, nguồn và cáp truyền dữ liệu. |
 | UNKNOWN/INVALID, không có GGA | RX/TX đấu chéo, chung GND, đúng cổng receiver, đúng baud; kiểm tra trực tiếp receiver khi cần. |
 | MQTT được nhưng CORS chưa quản lý được | Broker/topic theo serial, thiết bị đã nhận/cấp và license; kiểm tra command/result thay vì chỉ nhìn kết nối TCP. |
-| WebSocket không kết nối | Đúng host/port endpoint thiết bị; firmware hiện dùng ws, không phải wss. MQTT vẫn là kênh điều khiển khác. |
+| WebSocket không kết nối | Kiểm tra hostname backend, giờ hệ thống và chứng chỉ TLS; WSS dùng cổng 443. MQTT vẫn là kênh điều khiển khác. |
 | Có NMEA nhưng RTCM bằng 0 | Đúng chế độ base, survey đã xong, đúng output UART và bản tin RTCM đã bật. |
 | Có RTCM UART nhưng caster không nhận | Đúng source account/mountpoint/version NTRIP; server được bật, không khóa và đủ license/provision. |
 | Có hai kết nối cùng tài khoản rover | Xác minh client nào đo, client nào thuộc dịch vụ monitor/decode trên caster; không xóa tài khoản khi chưa xác định. |

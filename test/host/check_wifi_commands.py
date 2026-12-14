@@ -15,6 +15,7 @@ harness=r'''
 #include <vector>
 #include "hardware/Wifi_Credentials.h"
 enum class cmd_action_t { CMD_ACTION_NONE, CMD_ACTION_HANDLED, CMD_ACTION_ESP_RESTART };
+inline constexpr uint16_t BACKEND_WEBSOCKET_PORT = 443;
 String savedKey, savedValue; unsigned writes=0;
 namespace cmd_helper {
 struct PreferenceMapping { const char *command,*preferenceKey; };
@@ -23,7 +24,7 @@ const char *findPreferenceKey(const String &key,const PreferenceMapping *map,siz
     for (size_t i=0;i<size;++i) { if (key==map[i].command) return map[i].preferenceKey; } return nullptr;
 }
 cmd_action_t saveStringPreference(const char *key,const String &value) { ++writes; savedKey=key; savedValue=value; return cmd_action_t::CMD_ACTION_HANDLED; }
-cmd_action_t saveUShortPreference(const char *,uint16_t) { ++writes; return cmd_action_t::CMD_ACTION_HANDLED; }
+cmd_action_t saveUShortPreference(const char *key,uint16_t value) { ++writes; savedKey=key; savedValue=String(value); return cmd_action_t::CMD_ACTION_HANDLED; }
 }
 cmd_action_t handleEspConnectionSet(const std::vector<String> &) { return cmd_action_t::CMD_ACTION_ESP_RESTART; }
 '''
@@ -38,15 +39,20 @@ int main() {
     handleEspValueSet({"SET","WIFI","PASS",""}); assert(writes==3 && savedValue.isEmpty());
     handleEspValueSet({"SET","4G","APN","example"}); assert(writes==4 && savedKey=="APN");
     serialOutput.clear();
+    handleEspValueSet({"SET","BACKEND","PORT","8000"});
+    assert(writes==4 && serialOutput.find("fixed at 443") != String::npos);
+    handleEspValueSet({"SET","BACKEND","PORT","443"});
+    assert(writes==5 && savedKey=="BACKEND_PORT" && savedValue=="443");
+    serialOutput.clear();
     handleEspCommand({"SET","WIFI","SSID","tun"});
-    assert(writes==5 && savedKey=="WIFI_SSID" && savedValue=="tun");
+    assert(writes==6 && savedKey=="WIFI_SSID" && savedValue=="tun");
     assert(serialOutput.find("not yet implemented") == String::npos);
     serialOutput.clear();
     handleEspCommand({"SET","WIFI","PASS","password"});
-    assert(writes==6 && savedKey=="WIFI_PASS" && serialOutput.find("not yet implemented") == String::npos);
+    assert(writes==7 && savedKey=="WIFI_PASS" && serialOutput.find("not yet implemented") == String::npos);
     serialOutput.clear();
     handleEspCommand({"SET","WIFI","UNKNOWN","value"});
-    assert(writes==6 && serialOutput.find("not yet implemented") != String::npos);
+    assert(writes==7 && serialOutput.find("not yet implemented") != String::npos);
 }
 '''
 with tempfile.TemporaryDirectory(prefix='wifi-command-') as directory:
