@@ -11,14 +11,14 @@ namespace
     constexpr char OTA_RELEASE_URL[] =
         "https://github.com/long-in-aitogy/esp32-base-sonarfix/releases/";
     constexpr char OTA_FIRMWARE_FILE[] = "/firmware.bin";
-    constexpr char OTA_GSM_CA_FILE[] = "ota-roots.pem";
+    constexpr char OTA_GITHUB_CA_FILE[] = "ota-github.pem";
+    constexpr char OTA_ASSET_CA_FILE[] = "ota-assets.pem";
     constexpr uint8_t OTA_GSM_SSL_CONTEXT = 0;
     constexpr size_t OTA_BUFFER_SIZE = 1024;
     constexpr uint32_t OTA_READ_IDLE_TIMEOUT_MS = 30000;
     constexpr uint16_t OTA_HTTP_TIMEOUT_MS = 15000;
 
-    // Trust roots for github.com and its release-assets redirect.
-    constexpr char OTA_GSM_CA_BUNDLE[] = R"PEM(-----BEGIN CERTIFICATE-----
+    constexpr char OTA_GITHUB_CA_CERT[] = R"PEM(-----BEGIN CERTIFICATE-----
 MIICOjCCAcGgAwIBAgIQQvLM2htpN0RfFf51KBC49DAKBggqhkjOPQQDAzBfMQsw
 CQYDVQQGEwJHQjEYMBYGA1UEChMPU2VjdGlnbyBMaW1pdGVkMTYwNAYDVQQDEy1T
 ZWN0aWdvIFB1YmxpYyBTZXJ2ZXIgQXV0aGVudGljYXRpb24gUm9vdCBFNDYwHhcN
@@ -32,7 +32,9 @@ Af8EBAMCAYYwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAwNnADBkAjAn7qRa
 qCG76UeXlImldCBteU/IvZNeWBj7LRoAasm4PdCkT0RHlAFWovgzJQxC36oCMB3q
 4S6ILuH5px0CMk7yn2xVdOOurvulGu7t0vzCAxHrRVxgED1cf5kDW21USAGKcw==
 -----END CERTIFICATE-----
------BEGIN CERTIFICATE-----
+)PEM";
+
+    constexpr char OTA_ASSET_CA_CERT[] = R"PEM(-----BEGIN CERTIFICATE-----
 MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw
 TzELMAkGA1UEBhMCVVMxKTAnBgNVBAoTIEludGVybmV0IFNlY3VyaXR5IFJlc2Vh
 cmNoIEdyb3VwMRUwEwYDVQQDEwxJU1JHIFJvb3QgWDEwHhcNMTUwNjA0MTEwNDM4
@@ -65,10 +67,46 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 -----END CERTIFICATE-----
 )PEM";
 
-    class GsmNetworkClientAdapter final : public NetworkClient
+    bool setWifiOtaRootForHost(WiFiClientSecure &client, const char *host)
+    {
+        if (std::strcmp(host, "github.com") == 0)
+        {
+            client.setCACert(OTA_GITHUB_CA_CERT);
+            return true;
+        }
+        if (std::strcmp(host, "release-assets.githubusercontent.com") == 0)
+        {
+            client.setCACert(OTA_ASSET_CA_CERT);
+            return true;
+        }
+        Serial.printf("[OTA][ERROR] Refusing unexpected firmware redirect host: %s\n", host);
+        return false;
+    }
+
+    class WifiOtaClient final : public WiFiClientSecure
     {
     public:
-        explicit GsmNetworkClientAdapter(TinyGsmClientSecure &client) : client_(client) {}
+        int connect(const char *host, uint16_t port) override
+        {
+            return connect(host, port, static_cast<int32_t>(OTA_HTTP_TIMEOUT_MS));
+        }
+
+        int connect(const char *host, uint16_t port, int32_t timeoutMs) override
+        {
+            if (!setWifiOtaRootForHost(*this, host))
+                return 0;
+            return WiFiClientSecure::connect(host, port, timeoutMs);
+        }
+
+        int connect(IPAddress, uint16_t) override { return 0; }
+        int connect(IPAddress, uint16_t, int32_t) override { return 0; }
+    };
+
+    class GsmNetworkClientAdapter final : public WiFiClient
+    {
+    public:
+        GsmNetworkClientAdapter(TinyGsmClientSecure &client, TinyGsmSecureContext &secureContext)
+            : client_(client), secureContext_(secureContext) {}
 
         int connect(IPAddress ip, uint16_t port) override
         {
@@ -87,6 +125,16 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 
         int connect(const char *host, uint16_t port, int32_t timeoutMs) override
         {
+            if (std::strcmp(host, "github.com") == 0)
+                secureContext_.setCACertName(OTA_GITHUB_CA_FILE);
+            else if (std::strcmp(host, "release-assets.githubusercontent.com") == 0)
+                secureContext_.setCACertName(OTA_ASSET_CA_FILE);
+            else
+            {
+                Serial.printf("[OTA][ERROR] Refusing unexpected firmware redirect host: %s\n", host);
+                return 0;
+            }
+
             const int32_t effectiveTimeout = timeoutMs > 0
                 ? timeoutMs
                 : static_cast<int32_t>(connectTimeoutMs_);
@@ -96,9 +144,10 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
             return client_.connect(host, port, timeoutSeconds);
         }
 
-        void setConnectionTimeout(uint32_t milliseconds) override
+        int setTimeout(uint32_t seconds) override
         {
-            connectTimeoutMs_ = milliseconds;
+            client_.setTimeout(static_cast<unsigned long>(seconds) * 1000UL);
+            return 1;
         }
 
         size_t write(uint8_t data) override { return client_.write(data); }
@@ -113,10 +162,11 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 
     private:
         TinyGsmClientSecure &client_;
+        TinyGsmSecureContext &secureContext_;
         uint32_t connectTimeoutMs_ = 10000;
     };
 
-    bool downloadAndApplyFirmware(NetworkClient &client, const String &url)
+    bool downloadAndApplyFirmware(WiFiClient &client, const String &url)
     {
         HTTPClient http;
         http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
@@ -159,7 +209,7 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
             return false;
         }
 
-        NetworkClient &stream = http.getStream();
+        WiFiClient &stream = http.getStream();
         uint8_t buffer[OTA_BUFFER_SIZE];
         size_t receivedTotal = 0;
         uint32_t lastDataAt = millis();
@@ -241,8 +291,7 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
             return false;
         }
 
-        WiFiClientSecure client;
-        client.useBuiltinCACertBundle();
+        WifiOtaClient client;
         return downloadAndApplyFirmware(client, url);
     }
 
@@ -256,19 +305,24 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 
         TinyGsmSecureContext secureContext(
             getModem(), OTA_GSM_SSL_CONTEXT, SSLAuthMode::CA_VALIDATION,
-            SSLVersion::TLS1_2, OTA_GSM_CA_FILE);
-        static_assert(sizeof(OTA_GSM_CA_BUNDLE) - 1 <= UINT16_MAX,
-                      "SIM7600 CA certificate bundle is too large");
+            SSLVersion::TLS1_2, OTA_GITHUB_CA_FILE);
+        static_assert(sizeof(OTA_GITHUB_CA_CERT) - 1 <= UINT16_MAX,
+                      "SIM7600 GitHub CA certificate is too large");
+        static_assert(sizeof(OTA_ASSET_CA_CERT) - 1 <= UINT16_MAX,
+                      "SIM7600 release asset CA certificate is too large");
         if (!getModem().loadCertificate(
-                OTA_GSM_CA_FILE, OTA_GSM_CA_BUNDLE,
-                static_cast<uint16_t>(sizeof(OTA_GSM_CA_BUNDLE) - 1)))
+                OTA_GITHUB_CA_FILE, OTA_GITHUB_CA_CERT,
+                static_cast<uint16_t>(sizeof(OTA_GITHUB_CA_CERT) - 1))
+            || !getModem().loadCertificate(
+                OTA_ASSET_CA_FILE, OTA_ASSET_CA_CERT,
+                static_cast<uint16_t>(sizeof(OTA_ASSET_CA_CERT) - 1)))
         {
             Serial.println("[OTA][ERROR] Cannot provision trusted CA certificates to SIM7600.");
             return false;
         }
 
         TinyGsmClientSecure modemClient(getModem(), 0, OTA_GSM_SSL_CONTEXT);
-        GsmNetworkClientAdapter client(modemClient);
+        GsmNetworkClientAdapter client(modemClient, secureContext);
         return downloadAndApplyFirmware(client, url);
     }
 }
@@ -304,7 +358,7 @@ namespace ota_operations
             return false;
         if (requestedVersion[0] != 'v' && !url.concat('v'))
             return false;
-        if (!url.concat(version) || !url.concat(OTA_FIRMWARE_FILE))
+        if (!url.concat(version.c_str()) || !url.concat(OTA_FIRMWARE_FILE))
         {
             url = "";
             return false;

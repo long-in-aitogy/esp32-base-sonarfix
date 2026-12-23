@@ -28,6 +28,7 @@ builder = extract_function(ota_source, "bool buildFirmwareUrl(")
 update_command = extract_function(command_source, "cmd_action_t handleEspUpdateCommand(")
 shim = shim.replace("struct HostSerial", "struct HostSerial")
 harness = r'''
+#include "Arduino.h"
 #include <cassert>
 #include <cstring>
 #include <vector>
