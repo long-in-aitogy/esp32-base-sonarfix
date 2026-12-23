@@ -14,6 +14,6 @@ using cmd_action_t = cmd_action;
 
 std::vector<String> splitCommand(const String &command);
 
-cmd_action_t handleCommand(std::vector<String> &cmdWords);
+cmd_action_t handleCommand(std::vector<String> &cmdWords, bool networkMutexHeld = false);
 
 #endif // CMD_HANDLER_H

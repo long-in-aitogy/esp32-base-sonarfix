@@ -1,0 +1,350 @@
+#include "functions/ota_operations.h"
+#include "helper.h"
+#include <HTTPClient.h>
+#include <Update.h>
+#include <WiFiClientSecure.h>
+#include <algorithm>
+#include <cstring>
+
+namespace
+{
+    constexpr char OTA_RELEASE_URL[] =
+        "https://github.com/long-in-aitogy/esp32-base-sonarfix/releases/";
+    constexpr char OTA_FIRMWARE_FILE[] = "/firmware.bin";
+    constexpr char OTA_GSM_CA_FILE[] = "ota-roots.pem";
+    constexpr uint8_t OTA_GSM_SSL_CONTEXT = 0;
+    constexpr size_t OTA_BUFFER_SIZE = 1024;
+    constexpr uint32_t OTA_READ_IDLE_TIMEOUT_MS = 30000;
+    constexpr uint16_t OTA_HTTP_TIMEOUT_MS = 15000;
+
+    // Trust roots for github.com and its release-assets redirect.
+    constexpr char OTA_GSM_CA_BUNDLE[] = R"PEM(-----BEGIN CERTIFICATE-----
+MIICOjCCAcGgAwIBAgIQQvLM2htpN0RfFf51KBC49DAKBggqhkjOPQQDAzBfMQsw
+CQYDVQQGEwJHQjEYMBYGA1UEChMPU2VjdGlnbyBMaW1pdGVkMTYwNAYDVQQDEy1T
+ZWN0aWdvIFB1YmxpYyBTZXJ2ZXIgQXV0aGVudGljYXRpb24gUm9vdCBFNDYwHhcN
+MjEwMzIyMDAwMDAwWhcNNDYwMzIxMjM1OTU5WjBfMQswCQYDVQQGEwJHQjEYMBYG
+A1UEChMPU2VjdGlnbyBMaW1pdGVkMTYwNAYDVQQDEy1TZWN0aWdvIFB1YmxpYyBT
+ZXJ2ZXIgQXV0aGVudGljYXRpb24gUm9vdCBFNDYwdjAQBgcqhkjOPQIBBgUrgQQA
+IgNiAAR2+pmpbiDt+dd34wc7qNs9Xzjoq1WmVk/WSOrsfy2qw7LFeeyZYX8QeccC
+WvkEN/U0NSt3zn8gj1KjAIns1aeibVvjS5KToID1AZTc8GgHHs3u/iVStSBDHBv+
+6xnOQ6OjQjBAMB0GA1UdDgQWBBTRItpMWfFLXyY4qp3W7usNw/upYTAOBgNVHQ8B
+Af8EBAMCAYYwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAwNnADBkAjAn7qRa
+qCG76UeXlImldCBteU/IvZNeWBj7LRoAasm4PdCkT0RHlAFWovgzJQxC36oCMB3q
+4S6ILuH5px0CMk7yn2xVdOOurvulGu7t0vzCAxHrRVxgED1cf5kDW21USAGKcw==
+-----END CERTIFICATE-----
+-----BEGIN CERTIFICATE-----
+MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw
+TzELMAkGA1UEBhMCVVMxKTAnBgNVBAoTIEludGVybmV0IFNlY3VyaXR5IFJlc2Vh
+cmNoIEdyb3VwMRUwEwYDVQQDEwxJU1JHIFJvb3QgWDEwHhcNMTUwNjA0MTEwNDM4
+WhcNMzUwNjA0MTEwNDM4WjBPMQswCQYDVQQGEwJVUzEpMCcGA1UEChMgSW50ZXJu
+ZXQgU2VjdXJpdHkgUmVzZWFyY2ggR3JvdXAxFTATBgNVBAMTDElTUkcgUm9vdCBY
+MTCCAiIwDQYJKoZIhvcNAQEBBQADggIPADCCAgoCggIBAK3oJHP0FDfzm54rVygc
+h77ct984kIxuPOZXoHj3dcKi/vVqbvYATyjb3miGbESTtrFj/RQSa78f0uoxmyF+
+0TM8ukj13Xnfs7j/EvEhmkvBioZxaUpmZmyPfjxwv60pIgbz5MDmgK7iS4+3mX6U
+A5/TR5d8mUgjU+g4rk8Kb4Mu0UlXjIB0ttov0DiNewNwIRt18jA8+o+u3dpjq+sW
+T8KOEUt+zwvo/7V3LvSye0rgTBIlDHCNAymg4VMk7BPZ7hm/ELNKjD+Jo2FR3qyH
+B5T0Y3HsLuJvW5iB4YlcNHlsdu87kGJ55tukmi8mxdAQ4Q7e2RCOFvu396j3x+UC
+B5iPNgiV5+I3lg02dZ77DnKxHZu8A/lJBdiB3QW0KtZB6awBdpUKD9jf1b0SHzUv
+KBds0pjBqAlkd25HN7rOrFleaJ1/ctaJxQZBKT5ZPt0m9STJEadao0xAH0ahmbWn
+OlFuhjuefXKnEgV4We0+UXgVCwOPjdAvBbI+e0ocS3MFEvzG6uBQE3xDk3SzynTn
+jh8BCNAw1FtxNrQHusEwMFxIt4I7mKZ9YIqioymCzLq9gwQbooMDQaHWBfEbwrbw
+qHyGO0aoSCqI3Haadr8faqU9GY/rOPNk3sgrDQoo//fb4hVC1CLQJ13hef4Y53CI
+rU7m2Ys6xt0nUW7/vGT1M0NPAgMBAAGjQjBAMA4GA1UdDwEB/wQEAwIBBjAPBgNV
+HRMBAf8EBTADAQH/MB0GA1UdDgQWBBR5tFnme7bl5AFzgAiIyBpY9umbbjANBgkq
+hkiG9w0BAQsFAAOCAgEAVR9YqbyyqFDQDLHYGmkgJykIrGF1XIpu+ILlaS/V9lZL
+ubhzEFnTIZd+50xx+7LSYK05qAvqFyFWhfFQDlnrzuBZ6brJFe+GnY+EgPbk6ZGQ
+3BebYhtF8GaV0nxvwuo77x/Py9auJ/GpsMiu/X1+mvoiBOv/2X/qkSsisRcOj/KK
+NFtY2PwByVS5uCbMiogziUwthDyC3+6WVwW6LLv3xLfHTjuCvjHIInNzktHCgKQ5
+ORAzI4JMPJ+GslWYHb4phowim57iaztXOoJwTdwJx4nLCgdNbOhdjsnvzqvHu7Ur
+TkXWStAmzOVyyghqpZXjFaH3pO3JLF+l+/+sKAIuvtd7u+Nxe5AW0wdeRlN8NwdC
+jNPElpzVmbUq4JUagEiuTDkHzsxHpFKVK7q4+63SM1N95R1NbdWhscdCb+ZAJzVc
+oyi3B43njTOQ5yOf+1CceWxG1bQVs5ZufpsMljq4Ui0/1lvh+wjChP4kqKOJ2qxq
+4RgqsahDYVvTH9w7jXbyLeiNdd8XM2w9U/t7y0Ff/9yi0GE44Za4rF2LN9d11TPA
+mRGunUHBcnWEvgJBQl9nJEiU0Zsnvgc/ubhPgXRR4Xq37Z0j4r7g1SgEEzwxA57d
+emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
+-----END CERTIFICATE-----
+)PEM";
+
+    class GsmNetworkClientAdapter final : public NetworkClient
+    {
+    public:
+        explicit GsmNetworkClientAdapter(TinyGsmClientSecure &client) : client_(client) {}
+
+        int connect(IPAddress ip, uint16_t port) override
+        {
+            return client_.connect(ip, port);
+        }
+
+        int connect(IPAddress ip, uint16_t port, int32_t) override
+        {
+            return client_.connect(ip, port);
+        }
+
+        int connect(const char *host, uint16_t port) override
+        {
+            return connect(host, port, static_cast<int32_t>(connectTimeoutMs_));
+        }
+
+        int connect(const char *host, uint16_t port, int32_t timeoutMs) override
+        {
+            const int32_t effectiveTimeout = timeoutMs > 0
+                ? timeoutMs
+                : static_cast<int32_t>(connectTimeoutMs_);
+            const int timeoutSeconds = effectiveTimeout > 0
+                ? (effectiveTimeout + 999) / 1000
+                : 10;
+            return client_.connect(host, port, timeoutSeconds);
+        }
+
+        void setConnectionTimeout(uint32_t milliseconds) override
+        {
+            connectTimeoutMs_ = milliseconds;
+        }
+
+        size_t write(uint8_t data) override { return client_.write(data); }
+        size_t write(const uint8_t *data, size_t size) override { return client_.write(data, size); }
+        int available() override { return client_.available(); }
+        int read() override { return client_.read(); }
+        int read(uint8_t *buffer, size_t size) override { return client_.read(buffer, size); }
+        int peek() override { return client_.peek(); }
+        void flush() override { client_.flush(); }
+        void stop() override { client_.stop(); }
+        uint8_t connected() override { return client_.connected(); }
+
+    private:
+        TinyGsmClientSecure &client_;
+        uint32_t connectTimeoutMs_ = 10000;
+    };
+
+    bool downloadAndApplyFirmware(NetworkClient &client, const String &url)
+    {
+        HTTPClient http;
+        http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
+        http.setRedirectLimit(5);
+        http.setConnectTimeout(OTA_HTTP_TIMEOUT_MS);
+        http.setTimeout(OTA_HTTP_TIMEOUT_MS);
+        http.setReuse(false);
+        http.useHTTP10(true);
+        http.setUserAgent("esp32-base-sonarfix-ota");
+        http.addHeader("Accept", "application/octet-stream");
+        http.addHeader("Cache-Control", "no-cache");
+
+        if (!http.begin(client, url))
+        {
+            Serial.println("[OTA][ERROR] Cannot initialize HTTPS request.");
+            return false;
+        }
+
+        const int responseCode = http.GET();
+        if (responseCode != HTTP_CODE_OK)
+        {
+            Serial.printf("[OTA][ERROR] Firmware server returned HTTP %d.\n", responseCode);
+            http.end();
+            return false;
+        }
+
+        const int contentLength = http.getSize();
+        if (contentLength <= 0)
+        {
+            Serial.println("[OTA][ERROR] Firmware response has no valid Content-Length.");
+            http.end();
+            return false;
+        }
+
+        if (!Update.begin(static_cast<size_t>(contentLength), U_FLASH))
+        {
+            Serial.print("[OTA][ERROR] Cannot start firmware update: ");
+            Update.printError(Serial);
+            http.end();
+            return false;
+        }
+
+        NetworkClient &stream = http.getStream();
+        uint8_t buffer[OTA_BUFFER_SIZE];
+        size_t receivedTotal = 0;
+        uint32_t lastDataAt = millis();
+        int lastReportedPercent = -10;
+        bool writeFailed = false;
+
+        while (receivedTotal < static_cast<size_t>(contentLength))
+        {
+            const int available = stream.available();
+            if (available > 0)
+            {
+                const size_t requested = std::min(
+                    std::min(static_cast<size_t>(available), sizeof(buffer)),
+                    static_cast<size_t>(contentLength) - receivedTotal);
+                const int received = stream.read(buffer, requested);
+                if (received <= 0)
+                    continue;
+
+                const size_t written = Update.write(buffer, static_cast<size_t>(received));
+                if (written != static_cast<size_t>(received))
+                {
+                    Serial.println("[OTA][ERROR] Flash write failed.");
+                    writeFailed = true;
+                    break;
+                }
+
+                receivedTotal += written;
+                lastDataAt = millis();
+                const int percent = static_cast<int>(
+                    receivedTotal * 100 / static_cast<size_t>(contentLength));
+                if (percent >= lastReportedPercent + 10 || percent == 100)
+                {
+                    Serial.printf("[OTA] Downloaded %d%% (%u/%u bytes).\n", percent,
+                                  static_cast<unsigned>(receivedTotal),
+                                  static_cast<unsigned>(contentLength));
+                    lastReportedPercent = percent;
+                }
+            }
+            else
+            {
+                if (!stream.connected())
+                {
+                    Serial.println("[OTA][ERROR] Connection closed before the firmware download completed.");
+                    writeFailed = true;
+                    break;
+                }
+                if (millis() - lastDataAt >= OTA_READ_IDLE_TIMEOUT_MS)
+                {
+                    Serial.println("[OTA][ERROR] Firmware download timed out.");
+                    writeFailed = true;
+                    break;
+                }
+                delay(1);
+            }
+        }
+
+        http.end();
+        if (writeFailed || receivedTotal != static_cast<size_t>(contentLength))
+        {
+            Update.abort();
+            return false;
+        }
+        if (!Update.end())
+        {
+            Serial.print("[OTA][ERROR] Firmware image verification failed: ");
+            Update.printError(Serial);
+            return false;
+        }
+
+        Serial.println("[OTA] Firmware image staged successfully.");
+        return true;
+    }
+
+    bool updateOverWifi(const String &url)
+    {
+        if (WiFiClass::status() != WL_CONNECTED)
+        {
+            Serial.println("[OTA][ERROR] Wi-Fi is not connected.");
+            return false;
+        }
+
+        WiFiClientSecure client;
+        client.useBuiltinCACertBundle();
+        return downloadAndApplyFirmware(client, url);
+    }
+
+    bool updateOverGsm(const String &url)
+    {
+        if (!getModem().isGprsConnected())
+        {
+            Serial.println("[OTA][ERROR] 4G data connection is not active.");
+            return false;
+        }
+
+        TinyGsmSecureContext secureContext(
+            getModem(), OTA_GSM_SSL_CONTEXT, SSLAuthMode::CA_VALIDATION,
+            SSLVersion::TLS1_2, OTA_GSM_CA_FILE);
+        static_assert(sizeof(OTA_GSM_CA_BUNDLE) - 1 <= UINT16_MAX,
+                      "SIM7600 CA certificate bundle is too large");
+        if (!getModem().loadCertificate(
+                OTA_GSM_CA_FILE, OTA_GSM_CA_BUNDLE,
+                static_cast<uint16_t>(sizeof(OTA_GSM_CA_BUNDLE) - 1)))
+        {
+            Serial.println("[OTA][ERROR] Cannot provision trusted CA certificates to SIM7600.");
+            return false;
+        }
+
+        TinyGsmClientSecure modemClient(getModem(), 0, OTA_GSM_SSL_CONTEXT);
+        GsmNetworkClientAdapter client(modemClient);
+        return downloadAndApplyFirmware(client, url);
+    }
+}
+
+namespace ota_operations
+{
+    bool buildFirmwareUrl(const String &version, String &url)
+    {
+        url = "";
+        const char *requestedVersion = version.c_str();
+        const size_t length = std::strlen(requestedVersion);
+        if (length == 0 || version == "latest")
+        {
+            url = OTA_RELEASE_URL;
+            return url.concat("latest/download") && url.concat(OTA_FIRMWARE_FILE);
+        }
+
+        const char *tag = requestedVersion[0] == 'v' ? requestedVersion + 1 : requestedVersion;
+        if (*tag < '0' || *tag > '9' || length > 32 || tag[0] == '\0')
+            return false;
+        for (const char *character = requestedVersion; *character; ++character)
+        {
+            const bool valid = (*character >= '0' && *character <= '9')
+                || (*character >= 'a' && *character <= 'z')
+                || (*character >= 'A' && *character <= 'Z')
+                || *character == '.' || *character == '-' || *character == '_';
+            if (!valid)
+                return false;
+        }
+
+        url = OTA_RELEASE_URL;
+        if (!url.concat("download/"))
+            return false;
+        if (requestedVersion[0] != 'v' && !url.concat('v'))
+            return false;
+        if (!url.concat(version) || !url.concat(OTA_FIRMWARE_FILE))
+        {
+            url = "";
+            return false;
+        }
+        return true;
+    }
+
+    bool updateFirmware(const String &version, bool networkMutexHeld)
+    {
+        String url;
+        if (!buildFirmwareUrl(version, url))
+        {
+            Serial.println("[OTA][ERROR] Invalid release version; use a version like 1.1.1 or v1.1.1.");
+            return false;
+        }
+
+        SemaphoreHandle_t mutex = tcpStreamMutex();
+        if (mutex == nullptr)
+        {
+            Serial.println("[OTA][ERROR] Network mutex is unavailable.");
+            return false;
+        }
+        bool acquiredMutex = false;
+        if (!networkMutexHeld)
+        {
+            if (xSemaphoreTake(mutex, pdMS_TO_TICKS(MUTEX_TIMEOUT_MS)) != pdTRUE)
+            {
+                Serial.println("[OTA][ERROR] Cannot acquire the network mutex.");
+                return false;
+            }
+            acquiredMutex = true;
+        }
+
+        Serial.printf("[OTA] Downloading firmware from %s\n", url.c_str());
+        const bool success = isWifiConnection()
+            ? updateOverWifi(url)
+            : isGsmConnection() && updateOverGsm(url);
+
+        if (acquiredMutex)
+            xSemaphoreGive(mutex);
+        return success;
+    }
+}
