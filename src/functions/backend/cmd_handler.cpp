@@ -5,6 +5,7 @@
 #include "Prog_Config.h"
 #include "functions/gnss/gnss_cmd_builder.h"
 #include "functions/backend/Backend_Agent.h"
+#include "functions/ota_operations.h"
 #include "hardware/Wifi_Credentials.h"
 #include <cstring>
 
@@ -345,7 +346,21 @@ cmd_action_t handleEspValueSet(const std::vector<String> &cmdWords) {
 }
 
 /** @brief Implements handleEspCommand. */
-cmd_action_t handleEspCommand(const std::vector<String> &cmdWords) {
+cmd_action_t handleEspUpdateCommand(const std::vector<String> &cmdWords, bool networkMutexHeld) {
+    if (cmdWords.size() < 1 || cmdWords.size() > 2 || cmdWords[0] != "UPDT") {
+        Serial.println("[OTA][ERROR] Syntax: ATG ESP UPDT [version].");
+        return cmd_action_t::CMD_ACTION_NONE;
+    }
+
+    const String version = cmdWords.size() == 2 ? cmdWords[1] : String();
+    if (!ota_operations::updateFirmware(version, networkMutexHeld)) {
+        return cmd_action_t::CMD_ACTION_NONE;
+    }
+    Serial.println("[OTA] Update staged; restarting to boot the new firmware.");
+    return cmd_action_t::CMD_ACTION_ESP_RESTART;
+}
+
+cmd_action_t handleEspCommand(const std::vector<String> &cmdWords, bool networkMutexHeld = false) {
     if (cmdWords.empty()) {
         Serial.println("[MQTT COMMAND DOWNLINK] Error: Lenh ESP khong day du.");
         return cmd_action_t::CMD_ACTION_NONE;
@@ -354,6 +369,10 @@ cmd_action_t handleEspCommand(const std::vector<String> &cmdWords) {
     if (cmdWords[0] == "RESTART") {
         Serial.println("[MQTT COMMAND DOWNLINK] Lenh yeu cau khoi dong lai ESP32");
         return cmd_action_t::CMD_ACTION_ESP_RESTART;
+    }
+
+    if (cmdWords[0] == "UPDT") {
+        return handleEspUpdateCommand(cmdWords, networkMutexHeld);
     }
 
     if (cmdWords[0] == "SET") {
@@ -449,7 +468,7 @@ cmd_action_t handleConfigCommand(const std::vector<String> &cmdWords) {
 }
 
 /** @brief Implements handleCommand. */
-cmd_action_t handleCommand(std::vector<String> &cmdWords) {
+cmd_action_t handleCommand(std::vector<String> &cmdWords, bool networkMutexHeld) {
     if (cmdWords.size() < 2 || cmdWords[0] != "ATG") {
         Serial.println("[MQTT COMMAND DOWNLINK] Error: Empty or invalid command format. Command must start with 'ATG'.");
         return cmd_action_t::CMD_ACTION_NONE;
@@ -457,7 +476,7 @@ cmd_action_t handleCommand(std::vector<String> &cmdWords) {
     if (cmdWords[1] == "GNSS") return handleGnssCommand(cmdWords);
     if (cmdWords[1] == "ESP") {
         cmdWords.erase(cmdWords.begin(), cmdWords.begin() + 2);
-        return handleEspCommand(cmdWords);
+        return handleEspCommand(cmdWords, networkMutexHeld);
     }
     if (cmdWords[1] == "MQTT") {
         cmdWords.erase(cmdWords.begin(), cmdWords.begin() + 2);

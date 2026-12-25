@@ -186,6 +186,7 @@ Các lệnh này cấu hình module GNSS ở chế độ base và được gửi
 | Cú pháp | Giải thích |
 | --- | --- |
 | `ATG ESP RESTART` | Khởi động lại ESP32 ngay lập tức. |
+| `ATG ESP UPDT [version]` | Tải `firmware.bin` từ GitHub Release của repository; bỏ trống `version` để dùng bản `latest`, hoặc ghi phiên bản như `v1.1.1`. Thiết bị khởi động lại sau khi tải và xác minh firmware thành công. Hỗ trợ kết nối Wi-Fi và 4G. |
 | `ATG ESP SET CONNECTION 4G` | Chuyển phương thức kết nối mạng sang 4G và khởi động lại ESP32 để áp dụng. |
 | `ATG ESP SET CONNECTION WIFI` | Chuyển phương thức kết nối mạng sang Wi-Fi và khởi động lại ESP32 để áp dụng. |
 | `ATG ESP SET GNSS TX <GPIO>` | Lưu chân GPIO truyền UART từ ESP32 đến GNSS. Ví dụ: `ATG ESP SET GNSS TX 17`. |
