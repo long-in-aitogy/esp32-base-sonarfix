@@ -166,9 +166,9 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
         uint32_t connectTimeoutMs_ = 10000;
     };
 
-    bool downloadAndApplyFirmware(WiFiClient &client, const String &url)
+    bool beginFirmwareDownload(HTTPClient &http, WiFiClient &client, const String &url,
+                               int &contentLength)
     {
-        HTTPClient http;
         http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
         http.setRedirectLimit(5);
         http.setConnectTimeout(OTA_HTTP_TIMEOUT_MS);
@@ -193,13 +193,78 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
             return false;
         }
 
-        const int contentLength = http.getSize();
+        contentLength = http.getSize();
         if (contentLength <= 0)
         {
             Serial.println("[OTA][ERROR] Firmware response has no valid Content-Length.");
             http.end();
             return false;
         }
+
+        return true;
+    }
+
+    bool downloadFirmwareStream(WiFiClient &stream, size_t contentLength)
+    {
+        uint8_t buffer[OTA_BUFFER_SIZE];
+        size_t receivedTotal = 0;
+        uint32_t lastDataAt = millis();
+        int lastReportedPercent = -10;
+
+        while (receivedTotal < contentLength)
+        {
+            const int available = stream.available();
+            if (available <= 0)
+            {
+                if (!stream.connected())
+                {
+                    Serial.println("[OTA][ERROR] Connection closed before the firmware download completed.");
+                    return false;
+                }
+                if (millis() - lastDataAt >= OTA_READ_IDLE_TIMEOUT_MS)
+                {
+                    Serial.println("[OTA][ERROR] Firmware download timed out.");
+                    return false;
+                }
+                delay(1);
+                continue;
+            }
+
+            const size_t requested = std::min(
+                std::min(static_cast<size_t>(available), sizeof(buffer)),
+                contentLength - receivedTotal);
+            const int received = stream.read(buffer, requested);
+            if (received <= 0)
+                continue;
+
+            const size_t receivedSize = static_cast<size_t>(received);
+            if (Update.write(buffer, receivedSize) != receivedSize)
+            {
+                Serial.println("[OTA][ERROR] Flash write failed.");
+                return false;
+            }
+
+            receivedTotal += receivedSize;
+            lastDataAt = millis();
+            const int percent = static_cast<int>(receivedTotal * 100 / contentLength);
+            if (percent >= lastReportedPercent + 10 || percent == 100)
+            {
+                Serial.printf("[OTA] Downloaded %d%% (%u/%u bytes).\n", percent,
+                              static_cast<unsigned>(receivedTotal),
+                              static_cast<unsigned>(contentLength));
+                lastReportedPercent = percent;
+            }
+        }
+
+        return true;
+    }
+
+    bool downloadAndApplyFirmware(WiFiClient &client, const String &url)
+    {
+        HTTPClient http;
+        int contentLength = 0;
+        if (!beginFirmwareDownload(http, client, url, contentLength))
+            return false;
 
         if (!Update.begin(static_cast<size_t>(contentLength), U_FLASH))
         {
@@ -209,65 +274,11 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
             return false;
         }
 
-        WiFiClient &stream = http.getStream();
-        uint8_t buffer[OTA_BUFFER_SIZE];
-        size_t receivedTotal = 0;
-        uint32_t lastDataAt = millis();
-        int lastReportedPercent = -10;
-        bool writeFailed = false;
-
-        while (receivedTotal < static_cast<size_t>(contentLength))
-        {
-            const int available = stream.available();
-            if (available > 0)
-            {
-                const size_t requested = std::min(
-                    std::min(static_cast<size_t>(available), sizeof(buffer)),
-                    static_cast<size_t>(contentLength) - receivedTotal);
-                const int received = stream.read(buffer, requested);
-                if (received <= 0)
-                    continue;
-
-                const size_t written = Update.write(buffer, static_cast<size_t>(received));
-                if (written != static_cast<size_t>(received))
-                {
-                    Serial.println("[OTA][ERROR] Flash write failed.");
-                    writeFailed = true;
-                    break;
-                }
-
-                receivedTotal += written;
-                lastDataAt = millis();
-                const int percent = static_cast<int>(
-                    receivedTotal * 100 / static_cast<size_t>(contentLength));
-                if (percent >= lastReportedPercent + 10 || percent == 100)
-                {
-                    Serial.printf("[OTA] Downloaded %d%% (%u/%u bytes).\n", percent,
-                                  static_cast<unsigned>(receivedTotal),
-                                  static_cast<unsigned>(contentLength));
-                    lastReportedPercent = percent;
-                }
-            }
-            else
-            {
-                if (!stream.connected())
-                {
-                    Serial.println("[OTA][ERROR] Connection closed before the firmware download completed.");
-                    writeFailed = true;
-                    break;
-                }
-                if (millis() - lastDataAt >= OTA_READ_IDLE_TIMEOUT_MS)
-                {
-                    Serial.println("[OTA][ERROR] Firmware download timed out.");
-                    writeFailed = true;
-                    break;
-                }
-                delay(1);
-            }
-        }
+        const bool downloaded = downloadFirmwareStream(
+            http.getStream(), static_cast<size_t>(contentLength));
 
         http.end();
-        if (writeFailed || receivedTotal != static_cast<size_t>(contentLength))
+        if (!downloaded)
         {
             Update.abort();
             return false;
