@@ -73,47 +73,122 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
         return false;
     }
 
-    class WifiOtaClient final : public WiFiClientSecure
+    class WifiOtaClient final : public WiFiClient
     {
     public:
+        using WiFiClient::connect;
+
         int connect(const char *host, uint16_t port) override
         {
-            return connect(host, port, static_cast<int32_t>(OTA_HTTP_TIMEOUT_MS));
+            return clientConnect(host, port, static_cast<int32_t>(OTA_HTTP_TIMEOUT_MS));
         }
 
         int connect(const char *host, uint16_t port, int32_t timeoutMs) override
         {
-            if (!setWifiOtaRootForHost(*this, host))
-                return 0;
-            return WiFiClientSecure::connect(host, port, timeoutMs);
+            return clientConnect(host, port, timeoutMs);
         }
 
-        int connect(IPAddress, uint16_t) override { return 0; }
-        int connect(IPAddress, uint16_t, int32_t) override { return 0; }
+        int connect(IPAddress ip, uint16_t port) override
+        {
+            return clientConnect(ip, port);
+        }
+
+        int connect(IPAddress ip, uint16_t port, int32_t timeoutMs) override
+        {
+            return clientConnect(ip, port, timeoutMs);
+        }
+
+        int setTimeout(uint32_t seconds) override
+        {
+            return secureClient_.setTimeout(seconds);
+        }
+
+        size_t write(uint8_t data) override { return secureClient_.write(data); }
+        size_t write(const uint8_t *buffer, size_t size) override
+        {
+            return secureClient_.write(buffer, size);
+        }
+        int available() override { return secureClient_.available(); }
+        int read() override { return secureClient_.read(); }
+        int read(uint8_t *buffer, size_t size) override
+        {
+            return secureClient_.read(buffer, size);
+        }
+        int peek() override { return secureClient_.peek(); }
+        void flush() override { secureClient_.flush(); }
+        void stop() override { secureClient_.stop(); }
+        uint8_t connected() override { return secureClient_.connected(); }
+
+    private:
+        int clientConnect(const char *host, uint16_t port, int32_t timeoutMs)
+        {
+            if (!setWifiOtaRootForHost(secureClient_, host))
+                return 0;
+            return secureClient_.connect(host, port, timeoutMs);
+        }
+
+        int clientConnect(IPAddress, uint16_t) { return 0; }
+        int clientConnect(IPAddress, uint16_t, int32_t) { return 0; }
+
+        WiFiClientSecure secureClient_;
     };
 
     class GsmNetworkClientAdapter final : public WiFiClient
     {
     public:
+        using WiFiClient::connect;
+
         GsmNetworkClientAdapter(TinyGsmClientSecure &client, TinyGsmSecureContext &secureContext)
             : client_(client), secureContext_(secureContext) {}
 
         int connect(IPAddress ip, uint16_t port) override
         {
-            return client_.connect(ip, port);
+            return clientConnect(ip, port);
         }
 
-        int connect(IPAddress ip, uint16_t port, int32_t) override
+        int connect(IPAddress ip, uint16_t port, int32_t timeoutMs) override
         {
-            return client_.connect(ip, port);
+            return clientConnect(ip, port, timeoutMs);
         }
 
         int connect(const char *host, uint16_t port) override
         {
-            return connect(host, port, static_cast<int32_t>(connectTimeoutMs_));
+            return clientConnect(host, port, static_cast<int32_t>(connectTimeoutMs_));
         }
 
         int connect(const char *host, uint16_t port, int32_t timeoutMs) override
+        {
+            return clientConnect(host, port, timeoutMs);
+        }
+
+        int setTimeout(uint32_t seconds) override
+        {
+            client_.setTimeout(static_cast<unsigned long>(seconds) * 1000UL);
+            return 1;
+        }
+
+        size_t write(uint8_t data) override { return client_.write(data); }
+        size_t write(const uint8_t *data, size_t size) override { return client_.write(data, size); }
+        int available() override { return client_.available(); }
+        int read() override { return client_.read(); }
+        int read(uint8_t *buffer, size_t size) override { return client_.read(buffer, size); }
+        int peek() override { return client_.peek(); }
+        void flush() override { client_.flush(); }
+        void stop() override { client_.stop(); }
+        uint8_t connected() override { return client_.connected(); }
+
+    private:
+        int clientConnect(IPAddress ip, uint16_t port)
+        {
+            return client_.connect(ip, port);
+        }
+
+        int clientConnect(IPAddress ip, uint16_t port, int32_t)
+        {
+            return client_.connect(ip, port);
+        }
+
+        int clientConnect(const char *host, uint16_t port, int32_t timeoutMs)
         {
             if (std::strcmp(host, "github.com") == 0)
                 secureContext_.setCACertName(OTA_GITHUB_CA_FILE);
@@ -134,23 +209,6 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
             return client_.connect(host, port, timeoutSeconds);
         }
 
-        int setTimeout(uint32_t seconds) override
-        {
-            client_.setTimeout(static_cast<unsigned long>(seconds) * 1000UL);
-            return 1;
-        }
-
-        size_t write(uint8_t data) override { return client_.write(data); }
-        size_t write(const uint8_t *data, size_t size) override { return client_.write(data, size); }
-        int available() override { return client_.available(); }
-        int read() override { return client_.read(); }
-        int read(uint8_t *buffer, size_t size) override { return client_.read(buffer, size); }
-        int peek() override { return client_.peek(); }
-        void flush() override { client_.flush(); }
-        void stop() override { client_.stop(); }
-        uint8_t connected() override { return client_.connected(); }
-
-    private:
         TinyGsmClientSecure &client_;
         TinyGsmSecureContext &secureContext_;
         uint32_t connectTimeoutMs_ = 10000;
@@ -227,7 +285,7 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
             if (received <= 0)
                 continue;
 
-            const size_t receivedSize = static_cast<size_t>(received);
+            const auto receivedSize = static_cast<size_t>(received);
             if (Update.write(buffer, receivedSize) != receivedSize)
             {
                 Serial.println("[OTA][ERROR] Flash write failed.");
@@ -236,7 +294,7 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 
             receivedTotal += receivedSize;
             lastDataAt = millis();
-            const int percent = static_cast<int>(receivedTotal * 100 / contentLength);
+            const auto percent = static_cast<int>(receivedTotal * 100 / contentLength);
             if (percent >= lastReportedPercent + 10 || percent == 100)
             {
                 Serial.printf("[OTA] Downloaded %d%% (%u/%u bytes).\n", percent,
