@@ -6,26 +6,27 @@
 #include <array>
 #include <algorithm>
 #include <cstring>
+#include <ctime>
 
 namespace
 {
     constexpr char OTA_GITHUB_CA_CERT[] = R"PEM(-----BEGIN CERTIFICATE-----
-MIICOjCCAcGgAwIBAgIQQvLM2htpN0RfFf51KBC49DAKBggqhkjOPQQDAzBfMQsw
-CQYDVQQGEwJHQjEYMBYGA1UEChMPU2VjdGlnbyBMaW1pdGVkMTYwNAYDVQQDEy1T
-ZWN0aWdvIFB1YmxpYyBTZXJ2ZXIgQXV0aGVudGljYXRpb24gUm9vdCBFNDYwHhcN
-MjEwMzIyMDAwMDAwWhcNNDYwMzIxMjM1OTU5WjBfMQswCQYDVQQGEwJHQjEYMBYG
-A1UEChMPU2VjdGlnbyBMaW1pdGVkMTYwNAYDVQQDEy1TZWN0aWdvIFB1YmxpYyBT
-ZXJ2ZXIgQXV0aGVudGljYXRpb24gUm9vdCBFNDYwdjAQBgcqhkjOPQIBBgUrgQQA
-IgNiAAR2+pmpbiDt+dd34wc7qNs9Xzjoq1WmVk/WSOrsfy2qw7LFeeyZYX8QeccC
-WvkEN/U0NSt3zn8gj1KjAIns1aeibVvjS5KToID1AZTc8GgHHs3u/iVStSBDHBv+
-6xnOQ6OjQjBAMB0GA1UdDgQWBBTRItpMWfFLXyY4qp3W7usNw/upYTAOBgNVHQ8B
-Af8EBAMCAYYwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAwNnADBkAjAn7qRa
-qCG76UeXlImldCBteU/IvZNeWBj7LRoAasm4PdCkT0RHlAFWovgzJQxC36oCMB3q
-4S6ILuH5px0CMk7yn2xVdOOurvulGu7t0vzCAxHrRVxgED1cf5kDW21USAGKcw==
+MIICGzCCAaGgAwIBAgIQQdKd0XLq7qeAwSxs6S+HUjAKBggqhkjOPQQDAzBPMQsw
+CQYDVQQGEwJVUzEpMCcGA1UEChMgSW50ZXJuZXQgU2VjdXJpdHkgUmVzZWFyY2gg
+R3JvdXAxFTATBgNVBAMTDElTUkcgUm9vdCBYMjAeFw0yMDA5MDQwMDAwMDBaFw00
+MDA5MTcxNjAwMDBaME8xCzAJBgNVBAYTAlVTMSkwJwYDVQQKEyBJbnRlcm5ldCBT
+ZWN1cml0eSBSZXNlYXJjaCBHcm91cDEVMBMGA1UEAxMMSVNSRyBSb290IFgyMHYw
+EAYHKoZIzj0CAQYFK4EEACIDYgAEzZvVn4CDCuwJSvMWSj5cz3es3mcFDR0HttwW
++1qLFNvicWDEukWVEYmO6gbf9yoWHKS5xcUy4APgHoIYOIvXRdgKam7mAHf7AlF9
+ItgKbppbd9/w+kHsOdx1ymgHDB/qo0IwQDAOBgNVHQ8BAf8EBAMCAQYwDwYDVR0T
+AQH/BAUwAwEB/zAdBgNVHQ4EFgQUfEKWrt5LSDv6kviejM9ti6lyN5UwCgYIKoZI
+zj0EAwMDaAAwZQIwe3lORlCEwkSHRhtFcP9Ymd70/aTSVaYgLXTWNLxBo1BfASdW
+tL4ndQavEi51mI38AjEAi/V3bNTIZargCyzuFJ0nN6T5U6VR5CmD1/iQMVtCnwr1
+/q4AaOeMSQ+2b1tbFfLn
 -----END CERTIFICATE-----
 )PEM";
 
-    constexpr char OTA_ASSET_CA_CERT[] = R"PEM(-----BEGIN CERTIFICATE-----
+    constexpr char OTA_ROOT_CA_CERT[] = R"PEM(-----BEGIN CERTIFICATE-----
 MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw
 TzELMAkGA1UEBhMCVVMxKTAnBgNVBAoTIEludGVybmV0IFNlY3VyaXR5IFJlc2Vh
 cmNoIEdyb3VwMRUwEwYDVQQDEwxJU1JHIFJvb3QgWDEwHhcNMTUwNjA0MTEwNDM4
@@ -67,7 +68,7 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
         }
         if (std::strcmp(host, "release-assets.githubusercontent.com") == 0)
         {
-            client.setCACert(OTA_ASSET_CA_CERT);
+            client.setCACert(OTA_ROOT_CA_CERT);
             return true;
         }
         Serial.printf("[OTA][ERROR] Refusing unexpected firmware redirect host: %s\n", host);
@@ -127,7 +128,19 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
         {
             if (!setWifiOtaRootForHost(secureClient_, host))
                 return 0;
-            return secureClient_.connect(host, port, timeoutMs);
+
+            Serial.printf("[OTA] TLS heap before %s: free=%u bytes, largest block=%u bytes.\n",
+                          host, ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+            const int connected = secureClient_.connect(host, port, timeoutMs);
+            if (!connected)
+            {
+                char tlsErrorMessage[128] = {};
+                const int tlsError = secureClient_.lastError(tlsErrorMessage, sizeof(tlsErrorMessage));
+                Serial.printf("[OTA][ERROR] HTTPS connection failed to %s:%u; TLS error=%d (%s), epoch=%lld.\n",
+                              host, port, tlsError, tlsErrorMessage,
+                              static_cast<long long>(std::time(nullptr)));
+            }
+            return connected;
         }
 
         int clientConnect(IPAddress, uint16_t) { return 0; } //NOSONAR: Must match WiFiClient's by-value virtual signature.
@@ -364,6 +377,21 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
             return false;
         }
 
+        constexpr time_t OTA_MIN_VALID_EPOCH = 1730000000;
+        if (std::time(nullptr) < OTA_MIN_VALID_EPOCH)
+        {
+            configTime(0, 0, "pool.ntp.org", "time.google.com");
+            const uint32_t syncStartedAt = millis();
+            while (std::time(nullptr) < OTA_MIN_VALID_EPOCH
+                   && millis() - syncStartedAt < 15000)
+                delay(250);
+        }
+        if (std::time(nullptr) < OTA_MIN_VALID_EPOCH)
+        {
+            Serial.println("[OTA][ERROR] System clock is not synchronized; HTTPS certificate validation requires valid time.");
+            return false;
+        }
+
         WifiOtaClient client;
         return downloadAndApplyFirmware(client, url);
     }
@@ -379,16 +407,14 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
         TinyGsmSecureContext secureContext(
             getModem(), OTA_GSM_SSL_CONTEXT, SSLAuthMode::CA_VALIDATION,
             SSLVersion::TLS1_2, OTA_GITHUB_CA_FILE);
-        static_assert(sizeof(OTA_GITHUB_CA_CERT) - 1 <= UINT16_MAX,
-                      "SIM7600 GitHub CA certificate is too large");
-        static_assert(sizeof(OTA_ASSET_CA_CERT) - 1 <= UINT16_MAX,
-                      "SIM7600 release asset CA certificate is too large");
+        static_assert(sizeof(OTA_ROOT_CA_CERT) - 1 <= UINT16_MAX,
+                      "SIM7600 OTA root CA certificate is too large");
         if (!getModem().loadCertificate(
-                OTA_GITHUB_CA_FILE, OTA_GITHUB_CA_CERT,
-                static_cast<uint16_t>(sizeof(OTA_GITHUB_CA_CERT) - 1))
+                OTA_GITHUB_CA_FILE, OTA_ROOT_CA_CERT,
+                static_cast<uint16_t>(sizeof(OTA_ROOT_CA_CERT) - 1))
             || !getModem().loadCertificate(
-                OTA_ASSET_CA_FILE, OTA_ASSET_CA_CERT,
-                static_cast<uint16_t>(sizeof(OTA_ASSET_CA_CERT) - 1)))
+                OTA_ASSET_CA_FILE, OTA_ROOT_CA_CERT,
+                static_cast<uint16_t>(sizeof(OTA_ROOT_CA_CERT) - 1)))
         {
             Serial.println("[OTA][ERROR] Cannot provision trusted CA certificates to SIM7600.");
             return false;
