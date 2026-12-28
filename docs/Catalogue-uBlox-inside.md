@@ -146,6 +146,7 @@ ATG dùng để cấu hình kết nối và hỗ trợ kỹ thuật. Ưu tiên C
 | Cú pháp | Tác dụng |
 | --- | --- |
 | `ATG ESP RESTART` | Khởi động lại ngay. |
+| `ATG ESP UPDT [version]` | Tải `firmware.bin` qua HTTPS từ GitHub Releases của `long-in-aitogy/esp32-base-sonarfix`; bỏ trống `version` để dùng `latest`, hoặc chỉ định phiên bản như `1.1.1`/`v1.1.1`. Sau khi tải và xác minh thành công, ESP32 tự khởi động lại. Cần kết nối Wi-Fi/4G và partition table có OTA slot đủ chỗ. |
 | `ATG ESP SET CONNECTION 4G` | Lưu chọn 4G và khởi động lại. |
 | `ATG ESP SET CONNECTION WIFI` | Lưu chọn Wi-Fi và khởi động lại. |
 | `ATG ESP SET WIFI SSID <ssid>` | Lưu SSID không có khoảng trắng. |
@@ -392,9 +393,9 @@ VN2000 có thể dùng tham số tích hợp hoặc datum RTCM 1021/1023/1025 kh
 
 Serial mới có dạng esp_ + phần định danh MAC; ID LP_ cũ được đổi tiền tố và giữ suffix. Chỉ lưu trạng thái agent khi identity đã nạp; token được kiểm tra định dạng tại firmware, backend vẫn chịu trách nhiệm xác thực token thiết bị thực tế.
 
-Bản build `tdm240x_dev_general` dùng `no_ota.csv`: một app 0x200000 byte và không có phân vùng agent_state. Các môi trường còn lại dùng `partitions.csv`: app0/app1 mỗi 0x140000 byte và agent_state 0x20000 byte tại 0x3D0000. Hai bảng có vùng SPIFFS khác nhau; kiểm tra và sao lưu dữ liệu trên thiết bị trước khi đổi bảng. Hai slot ứng dụng không có nghĩa firmware đã triển khai lệnh OTA.
+`platformio.ini` hiện chọn `partitions.csv`, gồm `otadata`, hai OTA app slot `app0`/`app1` mỗi slot 0x140000 byte, SPIFFS và `agent_state`. Lệnh `ATG ESP UPDT [version]` tải asset `firmware.bin` của GitHub Release qua HTTPS, kiểm tra kích thước/nội dung trước khi khởi động lại; binary phải nhỏ hơn hoặc bằng dung lượng một app slot. Thiết bị còn dùng bảng phân vùng single-app cũ không thể cập nhật qua OTA; cần nạp USB và kiểm tra/sao lưu dữ liệu trước khi chuyển bảng phân vùng.
 
-Quy trình cập nhật: ghi lại dịch vụ/serial, dùng đúng board và partition, build rồi upload qua USB, kiểm tra log boot và nhận diện chip, triển khai lại dịch vụ nếu cần, thực hiện nghiệm thu. Không dùng erase-flash như bước sửa lỗi mặc định vì có thể mất identity/license/cấu hình.
+Quy trình phát hành: build đúng board và `partitions.csv`, xác nhận firmware vừa trong app slot, publish binary tên `firmware.bin` trong GitHub Release với tag phiên bản; sau đó kiểm tra cập nhật trên thiết bị qua Wi-Fi và 4G. Với thiết bị chưa có OTA partition, nạp USB trước, kiểm tra log boot và nhận diện chip, triển khai lại dịch vụ nếu cần, rồi nghiệm thu. Không dùng erase-flash như bước sửa lỗi mặc định vì có thể mất identity/license/cấu hình.
 
 ```sh
 pio run -e tdm240x_dev_general

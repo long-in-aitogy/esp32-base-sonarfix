@@ -83,4 +83,15 @@ inline constexpr char TOPIC_PUB_HEALTH[] = "tdm2402/um980_base_001/health";
 // ================= CẤU HÌNH KIỂM TRA SỨC KHOẺ =================
 const unsigned long HEALTH_INTERVAL = 30000; // chu kỳ gửi thông tin sức khoẻ (ms)
 
+// ================ CẤU HÌNH OTA =================
+inline constexpr char OTA_RELEASE_URL[] =
+    "https://github.com/long-in-aitogy/esp32-base-sonarfix/releases/";
+inline constexpr char OTA_FIRMWARE_FILE[] = "/firmware.bin";
+inline constexpr char OTA_GITHUB_CA_FILE[] = "ota-github.pem";
+inline constexpr char OTA_ASSET_CA_FILE[] = "ota-assets.pem";
+inline constexpr uint8_t OTA_GSM_SSL_CONTEXT = 0;
+inline constexpr size_t OTA_BUFFER_SIZE = 1024;
+inline constexpr uint32_t OTA_READ_IDLE_TIMEOUT_MS = 30000;
+inline constexpr uint16_t OTA_HTTP_TIMEOUT_MS = 15000;
+
 #endif // PROG_CONFIG_H

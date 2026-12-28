@@ -16,6 +16,7 @@ harness = r'''
 #include <vector>
 #include "hardware/Wifi_Credentials.h"
 enum class cmd_action_t { CMD_ACTION_NONE, CMD_ACTION_ESP_RESTART, CMD_ACTION_HANDLED };
+cmd_action_t handleCommand(std::vector<String> &, bool = false);
 inline constexpr uint16_t BACKEND_WEBSOCKET_PORT = 443;
 struct { bool active = false; int calls = 0; bool workflowActive() { return active; }
          bool applyRoverMode() { ++calls; return true; } } backendAgentStub;
@@ -24,6 +25,12 @@ struct { int writes = 0; void begin(const char *, bool) {} void end() {}
          void putBool(const char *, bool) { ++writes; } } prefs;
 auto &appPrefs() { return prefs; }
 int baseCalls = 0, setCalls = 0; String savedKey, savedValue;
+String requestedOtaVersion; bool otaMutexHeld = false;
+namespace ota_operations {
+bool updateFirmware(const String &version, bool mutexHeld) {
+    requestedOtaVersion = version; otaMutexHeld = mutexHeld; return true;
+}
+}
 cmd_action_t handleGnssBaseCommand(const std::vector<String> &v) { ++baseCalls; assert(v.size() == 1 && v[0] == "X"); return cmd_action_t::CMD_ACTION_NONE; }
 cmd_action_t handleGnssSetCommand(const std::vector<String> &v) { ++setCalls; assert(v.size() == 2 && v[0] == "SET"); return cmd_action_t::CMD_ACTION_NONE; }
 namespace cmd_helper {
@@ -60,6 +67,10 @@ int main() {
     assert(handleCommand(unknown) == A::CMD_ACTION_NONE && prefs.writes == 0);
     std::vector<String> reset = {"ATG", "CONFIG", "RESET"};
     assert(handleCommand(reset) == A::CMD_ACTION_ESP_RESTART && prefs.writes == 1);
+    std::vector<String> otaLatest = {"ATG", "ESP", "UPDT"};
+    assert(handleCommand(otaLatest, false) == A::CMD_ACTION_ESP_RESTART && requestedOtaVersion.isEmpty() && !otaMutexHeld);
+    std::vector<String> otaVersion = {"ATG", "ESP", "UPDT", "v1.1.1"};
+    assert(handleCommand(otaVersion, true) == A::CMD_ACTION_ESP_RESTART && requestedOtaVersion == "v1.1.1" && otaMutexHeld);
 }
 '''
 with tempfile.TemporaryDirectory(prefix='command-dispatch-') as directory:
