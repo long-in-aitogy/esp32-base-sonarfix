@@ -77,6 +77,8 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
     {
     public:
         using WiFiClient::connect;
+        using Stream::setTimeout;
+        using Print::write;
 
         int connect(const char *host, uint16_t port) override
         {
@@ -88,25 +90,25 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
             return clientConnect(host, port, timeoutMs);
         }
 
-        int connect(IPAddress ip, uint16_t port) override
+        int connect(IPAddress ip, uint16_t port) override //NOSONAR: Must match WiFiClient's by-value virtual signature.
         {
             return clientConnect(ip, port);
         }
 
-        int connect(IPAddress ip, uint16_t port, int32_t timeoutMs) override
+        int connect(IPAddress ip, uint16_t port, int32_t timeoutMs) override //NOSONAR: Must match WiFiClient's by-value virtual signature.
         {
             return clientConnect(ip, port, timeoutMs);
         }
 
         int setTimeout(uint32_t seconds) override
         {
-            return secureClient_.setTimeout(seconds);
+            return setClientTimeout(seconds);
         }
 
-        size_t write(uint8_t data) override { return secureClient_.write(data); }
+        size_t write(uint8_t data) override { return clientWrite(data); }
         size_t write(const uint8_t *buffer, size_t size) override
         {
-            return secureClient_.write(buffer, size);
+            return clientWrite(buffer, size);
         }
         int available() override { return secureClient_.available(); }
         int read() override { return secureClient_.read(); }
@@ -129,6 +131,17 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 
         int clientConnect(IPAddress, uint16_t) { return 0; }
         int clientConnect(IPAddress, uint16_t, int32_t) { return 0; }
+
+        int setClientTimeout(uint32_t seconds)
+        {
+            return secureClient_.setTimeout(seconds);
+        }
+
+        size_t clientWrite(uint8_t data) { return secureClient_.write(data); }
+        size_t clientWrite(const uint8_t *buffer, size_t size)
+        {
+            return secureClient_.write(buffer, size);
+        }
 
         WiFiClientSecure secureClient_;
     };
