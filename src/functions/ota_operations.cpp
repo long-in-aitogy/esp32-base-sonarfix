@@ -8,16 +8,6 @@
 
 namespace
 {
-    constexpr char OTA_RELEASE_URL[] =
-        "https://github.com/long-in-aitogy/esp32-base-sonarfix/releases/";
-    constexpr char OTA_FIRMWARE_FILE[] = "/firmware.bin";
-    constexpr char OTA_GITHUB_CA_FILE[] = "ota-github.pem";
-    constexpr char OTA_ASSET_CA_FILE[] = "ota-assets.pem";
-    constexpr uint8_t OTA_GSM_SSL_CONTEXT = 0;
-    constexpr size_t OTA_BUFFER_SIZE = 1024;
-    constexpr uint32_t OTA_READ_IDLE_TIMEOUT_MS = 30000;
-    constexpr uint16_t OTA_HTTP_TIMEOUT_MS = 15000;
-
     constexpr char OTA_GITHUB_CA_CERT[] = R"PEM(-----BEGIN CERTIFICATE-----
 MIICOjCCAcGgAwIBAgIQQvLM2htpN0RfFf51KBC49DAKBggqhkjOPQQDAzBfMQsw
 CQYDVQQGEwJHQjEYMBYGA1UEChMPU2VjdGlnbyBMaW1pdGVkMTYwNAYDVQQDEy1T
