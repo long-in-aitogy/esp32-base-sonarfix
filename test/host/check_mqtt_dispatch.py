@@ -16,10 +16,11 @@ using byte=uint8_t;
 constexpr const char *TOPIC_SUB_CMD="legacy";
 String configuredTopic = TOPIC_SUB_CMD;
 unsigned dispatched=0, backendMessages=0, shutdowns=0, restarts=0;
+bool networkMutexHeld=false;
 bool restartRequested=false;
 enum cmd_action_t { CMD_ACTION_NONE, CMD_ACTION_ESP_RESTART };
 std::vector<String> splitCommand(const String &) { return {}; }
-cmd_action_t handleCommand(std::vector<String> &) { ++dispatched; return restartRequested ? CMD_ACTION_ESP_RESTART : CMD_ACTION_NONE; }
+cmd_action_t handleCommand(std::vector<String> &, bool mutexHeld) { ++dispatched; networkMutexHeld=mutexHeld; return restartRequested ? CMD_ACTION_ESP_RESTART : CMD_ACTION_NONE; }
 void shutdownTcpTransportBeforeRestart() { ++shutdowns; }
 struct { void restart() { ++restarts; } } ESP;
 struct {
@@ -38,7 +39,7 @@ int main() {
     backendAgentStub.locked=true; mqttCallback(topic,command,sizeof(command)-1); assert(dispatched==0);
     backendAgentStub.locked=false; mqttCallback(topic,command,sizeof(command)); assert(dispatched==0);
     std::vector<byte> oversized(1025,'A'); mqttCallback(topic,oversized.data(),oversized.size()); assert(dispatched==0);
-    mqttCallback(topic,command,sizeof(command)-1); assert(dispatched==1);
+    mqttCallback(topic,command,sizeof(command)-1); assert(dispatched==1 && networkMutexHeld);
     configuredTopic="custom/topic"; char customTopic[]="custom/topic";
     mqttCallback(topic,command,sizeof(command)-1); assert(dispatched==2);
     backendAgentStub.locked=true; mqttCallback(customTopic,command,sizeof(command)-1); assert(dispatched==2);

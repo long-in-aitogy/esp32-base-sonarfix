@@ -5,7 +5,7 @@ import tempfile
 root=Path(__file__).resolve().parents[2]
 source=(root/'src/functions/backend/cmd_handler.cpp').read_text()
 method=source[source.index('cmd_action_t handleEspValueSet('):source.index('/** @brief Implements handleEspCommand.')]
-handler=source[source.index('cmd_action_t handleEspCommand('):source.index('/** @brief Implements handleMqttCommand.')]
+handler=source[source.index('cmd_action_t handleEspUpdateCommand('):source.index('/** @brief Implements handleMqttCommand.')]
 shim=(root/'test/host/Arduino.h').read_text().replace('#pragma once','')
 shim=shim.replace('    bool isEmpty()', '    long toInt() const { return std::strtol(c_str(), nullptr, 10); }\n    bool isEmpty()').replace('struct HostSerial', 'inline String serialOutput;\nstruct HostSerial').replace('    void println(const char *) {}','    void println(const char *value) { serialOutput += value; }\n    void println(const String &value) { serialOutput += value; }')
 harness=r'''
@@ -27,6 +27,7 @@ cmd_action_t saveStringPreference(const char *key,const String &value) { ++write
 cmd_action_t saveUShortPreference(const char *key,uint16_t value) { ++writes; savedKey=key; savedValue=String(value); return cmd_action_t::CMD_ACTION_HANDLED; }
 }
 cmd_action_t handleEspConnectionSet(const std::vector<String> &) { return cmd_action_t::CMD_ACTION_ESP_RESTART; }
+namespace ota_operations { bool updateFirmware(const String &, bool) { return true; } }
 '''
 checks=r'''
 int main() {

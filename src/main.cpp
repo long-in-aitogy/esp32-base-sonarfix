@@ -24,9 +24,9 @@ namespace
 {
     constexpr uint32_t GNSS_DATA_TIMEOUT_MS = 5000;
 
-    // The MQTT task also runs WebSocket and JSON command handling, so it
-    // needs more stack than the serial console or periodic health task.
-    constexpr uint32_t SERIAL_COMMAND_TASK_STACK_BYTES = 4096;
+    // OTA runs synchronously from this task and needs stack for HTTP/TLS.
+    constexpr uint32_t SERIAL_COMMAND_TASK_STACK_BYTES = 12288;
+    // The MQTT task also runs WebSocket and JSON command handling.
     constexpr uint32_t MQTT_TASK_STACK_BYTES = 12288;
     constexpr uint32_t NTRIP_TASK_STACK_BYTES = 6144;
     constexpr uint32_t HEALTH_TASK_STACK_BYTES = 4096;
