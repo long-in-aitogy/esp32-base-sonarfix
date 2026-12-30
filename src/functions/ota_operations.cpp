@@ -16,6 +16,10 @@ namespace
     constexpr size_t OTA_REFRESHED_CA_BUFFER_SIZE = 2048;
     constexpr uint8_t OTA_TLS_CONNECT_MAX_ATTEMPTS = 10;
 
+    /*
+    I really think that this is not that necessary if the root CA can be downloaded
+    and stored in the flash memory. And this is not safe, it's just... too... explicit
+    */
     constexpr char OTA_GITHUB_CA_CERT[] = R"PEM(-----BEGIN CERTIFICATE-----
 MIICGzCCAaGgAwIBAgIQQdKd0XLq7qeAwSxs6S+HUjAKBggqhkjOPQQDAzBPMQsw
 CQYDVQQGEwJVUzEpMCcGA1UEChMgSW50ZXJuZXQgU2VjdXJpdHkgUmVzZWFyY2gg
@@ -390,7 +394,7 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 
         return true;
     }
-
+    
     bool downloadAndApplyFirmwareImpl(WiFiClient &client, const String &url)
     {
         // Complete TLS before HTTPClient allocates its URL and request headers.
