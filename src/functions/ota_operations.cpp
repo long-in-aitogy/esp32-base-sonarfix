@@ -3,6 +3,7 @@
 #include <HTTPClient.h>
 #include <Update.h>
 #include <WiFiClientSecure.h>
+#include <mbedtls/x509_crt.h>
 #include <array>
 #include <algorithm>
 #include <cstring>
@@ -10,6 +11,11 @@
 
 namespace
 {
+    constexpr char OTA_GITHUB_CA_REFRESH_URL[] =
+        "https://letsencrypt.org/certs/isrg-root-x2.pem";
+    constexpr size_t OTA_REFRESHED_CA_BUFFER_SIZE = 2048;
+    constexpr uint8_t OTA_TLS_CONNECT_MAX_ATTEMPTS = 3;
+
     constexpr char OTA_GITHUB_CA_CERT[] = R"PEM(-----BEGIN CERTIFICATE-----
 MIICGzCCAaGgAwIBAgIQQdKd0XLq7qeAwSxs6S+HUjAKBggqhkjOPQQDAzBPMQsw
 CQYDVQQGEwJVUzEpMCcGA1UEChMgSW50ZXJuZXQgU2VjdXJpdHkgUmVzZWFyY2gg
@@ -59,16 +65,24 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 -----END CERTIFICATE-----
 )PEM";
 
-    bool setWifiOtaRootForHost(WiFiClientSecure &client, const char *host)
+    enum class OtaCaHost
+    {
+        None,
+        Github,
+        ReleaseAssets
+    };
+
+    bool setWifiOtaRootForHost(WiFiClientSecure &client, const char *host,
+                               const char *githubRootCa, const char *assetRootCa)
     {
         if (std::strcmp(host, "github.com") == 0)
         {
-            client.setCACert(OTA_GITHUB_CA_CERT);
+            client.setCACert(githubRootCa);
             return true;
         }
         if (std::strcmp(host, "release-assets.githubusercontent.com") == 0)
         {
-            client.setCACert(OTA_ROOT_CA_CERT);
+            client.setCACert(assetRootCa);
             return true;
         }
         Serial.printf("[OTA][ERROR] Refusing unexpected firmware redirect host: %s\n", host);
@@ -81,6 +95,13 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
         using WiFiClient::connect;
         using Stream::setTimeout;
         using Print::write;
+
+        WifiOtaClient(const char *githubRootCa, const char *assetRootCa)
+            : githubRootCa_(githubRootCa), assetRootCa_(assetRootCa) {}
+
+        bool connectionFailed() const { return connectionFailed_; }
+        bool caVerificationFailed() const { return caVerificationFailed_; }
+        OtaCaHost failedCaHost() const { return failedCaHost_; }
 
         int connect(const char *host, uint16_t port) override
         {
@@ -126,7 +147,10 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
     private:
         int clientConnect(const char *host, uint16_t port, int32_t timeoutMs)
         {
-            if (!setWifiOtaRootForHost(secureClient_, host))
+            connectionFailed_ = false;
+            caVerificationFailed_ = false;
+            failedCaHost_ = OtaCaHost::None;
+            if (!setWifiOtaRootForHost(secureClient_, host, githubRootCa_, assetRootCa_))
                 return 0;
 
             Serial.printf("[OTA] TLS heap before %s: free=%u bytes, largest block=%u bytes.\n",
@@ -134,10 +158,20 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
             const int connected = secureClient_.connect(host, port, timeoutMs);
             if (!connected)
             {
-                char tlsErrorMessage[128] = {};
-                const int tlsError = secureClient_.lastError(tlsErrorMessage, sizeof(tlsErrorMessage));
+                connectionFailed_ = true;
+                std::array<char, 128> tlsErrorMessage{};
+                const int tlsError = secureClient_.lastError(
+                    tlsErrorMessage.data(), tlsErrorMessage.size());
+                if (tlsError == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED)
+                {
+                    if (std::strcmp(host, "github.com") == 0)
+                        failedCaHost_ = OtaCaHost::Github;
+                    else if (std::strcmp(host, "release-assets.githubusercontent.com") == 0)
+                        failedCaHost_ = OtaCaHost::ReleaseAssets;
+                    caVerificationFailed_ = failedCaHost_ != OtaCaHost::None;
+                }
                 Serial.printf("[OTA][ERROR] HTTPS connection failed to %s:%u; TLS error=%d (%s), epoch=%lld.\n",
-                              host, port, tlsError, tlsErrorMessage,
+                              host, port, tlsError, tlsErrorMessage.data(),
                               static_cast<long long>(std::time(nullptr)));
             }
             return connected;
@@ -158,6 +192,11 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
         }
 
         WiFiClientSecure secureClient_;
+        const char *githubRootCa_;
+        const char *assetRootCa_;
+        bool connectionFailed_ = false;
+        bool caVerificationFailed_ = false;
+        OtaCaHost failedCaHost_ = OtaCaHost::None;
     };
 
     class GsmNetworkClientAdapter final : public WiFiClient
@@ -167,6 +206,9 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 
         GsmNetworkClientAdapter(TinyGsmClientSecure &client, TinyGsmSecureContext &secureContext)
             : client_(client), secureContext_(secureContext) {}
+
+        bool connectionFailed() const { return connectionFailed_; }
+        OtaCaHost failedCaHost() const { return failedCaHost_; }
 
         int connect(IPAddress ip, uint16_t port) override //NOSONAR: Must match WiFiClient's by-value virtual signature.
         {
@@ -217,9 +259,13 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 
         int clientConnect(const char *host, uint16_t port, int32_t timeoutMs)
         {
+            connectionFailed_ = false;
+            failedCaHost_ = OtaCaHost::None;
             if (std::strcmp(host, "github.com") == 0)
                 secureContext_.setCACertName(OTA_GITHUB_CA_FILE);
             else if (std::strcmp(host, "release-assets.githubusercontent.com") == 0)
+                secureContext_.setCACertName(OTA_ASSET_CA_FILE);
+            else if (std::strcmp(host, "letsencrypt.org") == 0)
                 secureContext_.setCACertName(OTA_ASSET_CA_FILE);
             else
             {
@@ -233,12 +279,23 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
             const int timeoutSeconds = effectiveTimeout > 0
                 ? (effectiveTimeout + 999) / 1000
                 : 10;
-            return client_.connect(host, port, timeoutSeconds);
+            const int connected = client_.connect(host, port, timeoutSeconds);
+            if (!connected)
+            {
+                connectionFailed_ = true;
+                if (std::strcmp(host, "github.com") == 0)
+                    failedCaHost_ = OtaCaHost::Github;
+                else if (std::strcmp(host, "release-assets.githubusercontent.com") == 0)
+                    failedCaHost_ = OtaCaHost::ReleaseAssets;
+            }
+            return connected;
         }
 
         TinyGsmClientSecure &client_;
         TinyGsmSecureContext &secureContext_;
         uint32_t connectTimeoutMs_ = 10000;
+        bool connectionFailed_ = false;
+        OtaCaHost failedCaHost_ = OtaCaHost::None;
     };
 
     bool beginFirmwareDownload(HTTPClient &http, WiFiClient &client, const String &url,
@@ -334,7 +391,7 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
         return true;
     }
 
-    bool downloadAndApplyFirmware(WiFiClient &client, const String &url)
+    bool downloadAndApplyFirmwareImpl(WiFiClient &client, const String &url)
     {
         HTTPClient http;
         int contentLength = 0;
@@ -369,6 +426,124 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
         return true;
     }
 
+    bool validateAndStoreGithubRootCa(const String &certificatePem,
+                                      char *certificateBuffer, size_t bufferSize)
+    {
+        if (certificatePem.isEmpty()
+            || certificatePem.length() >= bufferSize)
+        {
+            Serial.println("[OTA][ERROR] Refreshed CA has an invalid or oversized length.");
+            return false;
+        }
+
+        mbedtls_x509_crt certificate;
+        mbedtls_x509_crt_init(&certificate);
+        const int parseResult = mbedtls_x509_crt_parse(
+            &certificate,
+            reinterpret_cast<const unsigned char *>(certificatePem.c_str()),
+            certificatePem.length() + 1);
+        std::array<char, 160> subject{};
+        const int subjectLength = parseResult == 0
+            ? mbedtls_x509_dn_gets(subject.data(), subject.size(), &certificate.subject)
+            : parseResult;
+        const bool selfIssued = parseResult == 0
+            && certificate.subject_raw.p != nullptr
+            && certificate.issuer_raw.p != nullptr
+            && certificate.subject_raw.len == certificate.issuer_raw.len
+            && std::memcmp(certificate.subject_raw.p, certificate.issuer_raw.p,
+                           certificate.subject_raw.len) == 0;
+        const bool expectedCa = subjectLength > 0
+            && std::strstr(subject.data(), "CN=ISRG Root X2") != nullptr
+            && certificate.ca_istrue
+            && certificate.next == nullptr;
+        uint32_t verificationFlags = 0;
+        const int verifyResult = parseResult == 0 && selfIssued && expectedCa
+            ? mbedtls_x509_crt_verify(
+                  &certificate, &certificate, nullptr, nullptr,
+                  &verificationFlags, nullptr, nullptr)
+            : MBEDTLS_ERR_X509_CERT_VERIFY_FAILED;
+        mbedtls_x509_crt_free(&certificate);
+
+        if (parseResult != 0 || !selfIssued || !expectedCa || verifyResult != 0)
+        {
+            Serial.printf("[OTA][ERROR] Refusing untrusted refreshed CA (parse=%d, verify=%d, flags=0x%08lx).\n",
+                          parseResult, verifyResult,
+                          static_cast<unsigned long>(verificationFlags));
+            return false;
+        }
+
+        std::memcpy(certificateBuffer, certificatePem.c_str(), certificatePem.length() + 1);
+        Serial.println("[OTA] Refreshed and validated the official ISRG Root X2 CA.");
+        return true;
+    }
+
+    bool fetchGithubRootCa(WiFiClient &trustedClient,
+                           char *certificateBuffer, size_t bufferSize)
+    {
+        HTTPClient http;
+        http.setConnectTimeout(OTA_HTTP_TIMEOUT_MS);
+        http.setTimeout(OTA_HTTP_TIMEOUT_MS);
+        http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+        if (!http.begin(trustedClient, OTA_GITHUB_CA_REFRESH_URL))
+        {
+            Serial.println("[OTA][ERROR] Cannot initialize the trusted CA refresh request.");
+            return false;
+        }
+
+        
+        if (const int responseCode = http.GET();
+            responseCode != HTTP_CODE_OK)
+        {
+            Serial.printf("[OTA][ERROR] Trusted CA server returned HTTP %d.\n", responseCode);
+            http.end();
+            return false;
+        }
+
+        const int contentLength = http.getSize();
+        if (contentLength <= 0 || static_cast<size_t>(contentLength) >= bufferSize)
+        {
+            Serial.println("[OTA][ERROR] Refreshed CA has an invalid or oversized Content-Length.");
+            http.end();
+            return false;
+        }
+
+        const String certificatePem = http.getString();
+        http.end();
+        if (certificatePem.length() != static_cast<size_t>(contentLength))
+        {
+            Serial.println("[OTA][ERROR] Refreshed CA download was incomplete.");
+            return false;
+        }
+
+        return validateAndStoreGithubRootCa(certificatePem, certificateBuffer, bufferSize);
+    }
+
+    bool refreshGithubRootCa(char *certificateBuffer, size_t bufferSize)
+    {
+        WiFiClientSecure trustedClient;
+        trustedClient.setCACert(OTA_ROOT_CA_CERT);
+        return fetchGithubRootCa(trustedClient, certificateBuffer, bufferSize);
+    }
+
+    bool refreshGithubRootCaForModem(GsmNetworkClientAdapter &client,
+                                     const char *certificateName,
+                                     char *certificateBuffer, size_t bufferSize)
+    {
+        if (!fetchGithubRootCa(client, certificateBuffer, bufferSize))
+            return false;
+
+        
+        if (const size_t certificateLength = std::strlen(certificateBuffer); //NOSONAR: Safe
+            !getModem().loadCertificate(
+                certificateName, certificateBuffer,
+                static_cast<uint16_t>(certificateLength)))
+        {
+            Serial.println("[OTA][ERROR] Cannot provision refreshed GitHub CA to SIM7600.");
+            return false;
+        }
+        return true;
+    }
+
     bool updateOverWifi(const String &url)
     {
         if (WiFiClass::status() != WL_CONNECTED)
@@ -392,8 +567,44 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
             return false;
         }
 
-        WifiOtaClient client;
-        return downloadAndApplyFirmware(client, url);
+        std::array<char, OTA_REFRESHED_CA_BUFFER_SIZE> refreshedRootCa{};
+        const char *githubRootCa = OTA_GITHUB_CA_CERT;
+        const char *assetRootCa = OTA_ROOT_CA_CERT;
+        for (uint8_t attempt = 1; attempt <= OTA_TLS_CONNECT_MAX_ATTEMPTS; ++attempt)
+        {
+            WifiOtaClient client(githubRootCa, assetRootCa);
+            if (downloadAndApplyFirmwareImpl(client, url))
+                return true;
+            if (!client.connectionFailed())
+                return false;
+
+            if (attempt == OTA_TLS_CONNECT_MAX_ATTEMPTS)
+            {
+                Serial.println("[OTA][ERROR] HTTPS connection failed after 3 attempts; cancelling OTA.");
+                return false;
+            }
+
+            const OtaCaHost failedCaHost = client.failedCaHost();
+            if (client.caVerificationFailed())
+            {
+                Serial.printf("[OTA] HTTPS CA verification failed on attempt %u/%u; refreshing its trusted CA.\n",
+                              attempt, OTA_TLS_CONNECT_MAX_ATTEMPTS);
+                if (!refreshGithubRootCa(refreshedRootCa.data(), refreshedRootCa.size()))
+                    Serial.println("[OTA][WARN] CA refresh failed; retrying with the currently configured CA.");
+                else if (failedCaHost == OtaCaHost::Github)
+                    githubRootCa = refreshedRootCa.data();
+                else
+                    assetRootCa = refreshedRootCa.data();
+            }
+            else
+            {
+                Serial.printf("[OTA][WARN] HTTPS connection failed on attempt %u/%u; retrying.\n",
+                              attempt, OTA_TLS_CONNECT_MAX_ATTEMPTS);
+            }
+
+            delay(500);
+        }
+        return false;
     }
 
     bool updateOverGsm(const String &url)
@@ -420,9 +631,43 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
             return false;
         }
 
+        std::array<char, OTA_REFRESHED_CA_BUFFER_SIZE> refreshedRootCa{};
         TinyGsmClientSecure modemClient(getModem(), 0, OTA_GSM_SSL_CONTEXT);
         GsmNetworkClientAdapter client(modemClient, secureContext);
-        return downloadAndApplyFirmware(client, url);
+        for (uint8_t attempt = 1; attempt <= OTA_TLS_CONNECT_MAX_ATTEMPTS; ++attempt)
+        {
+            if (downloadAndApplyFirmwareImpl(client, url))
+                return true;
+            if (!client.connectionFailed())
+                return false;
+
+            if (attempt == OTA_TLS_CONNECT_MAX_ATTEMPTS)
+            {
+                Serial.println("[OTA][ERROR] HTTPS connection failed after 3 attempts; cancelling OTA.");
+                return false;
+            }
+
+            if (const OtaCaHost failedCaHost = client.failedCaHost();
+                failedCaHost != OtaCaHost::None)
+            {
+                Serial.printf("[OTA] HTTPS connection to a GitHub host failed on attempt %u/%u; refreshing its trusted CA.\n",
+                              attempt, OTA_TLS_CONNECT_MAX_ATTEMPTS);
+                const char *certificateName = failedCaHost == OtaCaHost::Github
+                    ? OTA_GITHUB_CA_FILE
+                    : OTA_ASSET_CA_FILE;
+                if (!refreshGithubRootCaForModem(
+                        client, certificateName,
+                        refreshedRootCa.data(), refreshedRootCa.size()))
+                    Serial.println("[OTA][WARN] CA refresh failed; retrying with the currently configured CA.");
+            }
+            else
+            {
+                Serial.printf("[OTA][WARN] HTTPS connection failed on attempt %u/%u; retrying.\n",
+                              attempt, OTA_TLS_CONNECT_MAX_ATTEMPTS);
+            }
+            delay(500);
+        }
+        return false;
     }
 }
 
