@@ -146,7 +146,7 @@ ATG dùng để cấu hình kết nối và hỗ trợ kỹ thuật. Ưu tiên C
 | Cú pháp | Tác dụng |
 | --- | --- |
 | `ATG ESP RESTART` | Khởi động lại ngay. |
-| `ATG ESP UPDT [version]` | Tải `firmware.bin` qua HTTPS từ GitHub Releases của `long-in-aitogy/esp32-base-sonarfix`; bỏ trống `version` để dùng `latest`, hoặc chỉ định phiên bản như `1.1.1`/`v1.1.1`. Sau khi tải và xác minh thành công, ESP32 tự khởi động lại. Cần kết nối Wi-Fi/4G và partition table có OTA slot đủ chỗ. |
+| `ATG ESP UPDT [version]` | Tải `firmware.bin` qua HTTPS từ GitHub Releases của `long-in-aitogy/esp32-base-sonarfix`; bỏ trống `version` để dùng `latest`, hoặc chỉ định phiên bản như `1.1.1`/`v1.1.1`. Sau khi tải và xác minh thành công, ESP32 tự khởi động lại. Cần kết nối Wi-Fi/4G và partition table có OTA slot đủ chỗ. Kết nối tải firmware được thử tối đa 10 lần rồi hủy OTA nếu vẫn lỗi. Qua Wi-Fi, khi xác minh CA thất bại, Root X2 được làm mới qua HTTPS xác thực bằng Root X1; qua 4G, thao tác làm mới tương tự diễn ra khi kết nối tới host GitHub thất bại và CA mới được provision vào modem. |
 | `ATG ESP SET CONNECTION 4G` | Lưu chọn 4G và khởi động lại. |
 | `ATG ESP SET CONNECTION WIFI` | Lưu chọn Wi-Fi và khởi động lại. |
 | `ATG ESP SET WIFI SSID <ssid>` | Lưu SSID không có khoảng trắng. |

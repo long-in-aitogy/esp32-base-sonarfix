@@ -186,7 +186,7 @@ Các lệnh này cấu hình module GNSS ở chế độ base và được gửi
 | Cú pháp | Giải thích |
 | --- | --- |
 | `ATG ESP RESTART` | Khởi động lại ESP32 ngay lập tức. |
-| `ATG ESP UPDT [version]` | Tải `firmware.bin` qua HTTPS từ GitHub Releases của `long-in-aitogy/esp32-base-sonarfix`; bỏ trống `version` để dùng bản `latest`, hoặc chỉ định phiên bản như `1.1.1`/`v1.1.1`. Hoạt động qua kết nối Wi-Fi hoặc 4G đã cấu hình; cần partition table có OTA slot đủ chỗ. Sau khi tải và xác minh thành công, ESP32 tự khởi động lại. |
+| `ATG ESP UPDT [version]` | Tải `firmware.bin` qua HTTPS từ GitHub Releases của `long-in-aitogy/esp32-base-sonarfix`; bỏ trống `version` để dùng bản `latest`, hoặc chỉ định phiên bản như `1.1.1`/`v1.1.1`. Hoạt động qua kết nối Wi-Fi hoặc 4G đã cấu hình; cần partition table có OTA slot đủ chỗ. Kết nối tải firmware được thử tối đa 10 lần rồi hủy OTA nếu vẫn lỗi. Qua Wi-Fi, khi xác minh CA thất bại, Root X2 được làm mới qua HTTPS xác thực bằng Root X1; qua 4G, thao tác làm mới tương tự diễn ra khi kết nối tới host GitHub thất bại và CA mới được provision vào modem. Sau khi tải và xác minh thành công, ESP32 tự khởi động lại. |
 | `ATG ESP SET CONNECTION 4G` | Chuyển phương thức kết nối mạng sang 4G và khởi động lại ESP32 để áp dụng. |
 | `ATG ESP SET CONNECTION WIFI` | Chuyển phương thức kết nối mạng sang Wi-Fi và khởi động lại ESP32 để áp dụng. |
 | `ATG ESP SET GNSS TX <GPIO>` | Lưu chân GPIO truyền UART từ ESP32 đến GNSS. Ví dụ: `ATG ESP SET GNSS TX 17`. |
