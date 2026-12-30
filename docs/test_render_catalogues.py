@@ -9,8 +9,17 @@ import render_catalogues as renderer
 
 class OutputPathTests(unittest.TestCase):
     def test_all_catalogues_render_as_pdf(self):
-        sources = sorted(renderer.ROOT.glob("Catalogue-*-customer.md"))
-        self.assertEqual(len(sources), 2)
+        sources = renderer._catalogue_sources()
+        self.assertEqual(len(sources), 4)
+        self.assertEqual(
+            {source.name for source in sources},
+            {
+                "Catalogue-Unicore-customer.md",
+                "Catalogue-uBlox-customer.md",
+                "Catalogue-Unicore-inside.md",
+                "Catalogue-uBlox-inside.md",
+            },
+        )
         renderer.fonts()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -27,7 +36,12 @@ class OutputPathTests(unittest.TestCase):
             root.mkdir()
             outside = Path(directory) / "docs-other"
             outside.mkdir()
-            (root / "escape").symlink_to(outside, target_is_directory=True)
+            try:
+                (root / "escape").symlink_to(outside, target_is_directory=True)
+            except OSError as exc:
+                if getattr(exc, "winerror", None) == 1314:
+                    self.skipTest("Windows developer symlink privilege is unavailable")
+                raise
             with patch.object(renderer, "ROOT", root):
                 for value in ("docs", "preview"):
                     with self.subTest(allowed=value):
@@ -48,7 +62,12 @@ class OutputPathTests(unittest.TestCase):
             root.mkdir()
             outside = Path(directory) / "sentinel.pdf"
             outside.write_bytes(b"unchanged")
-            (root / "catalogue.pdf").symlink_to(outside)
+            try:
+                (root / "catalogue.pdf").symlink_to(outside)
+            except OSError as exc:
+                if getattr(exc, "winerror", None) == 1314:
+                    self.skipTest("Windows developer symlink privilege is unavailable")
+                raise
             with patch.object(renderer, "ROOT", root):
                 for output in (root / "catalogue.pdf", outside):
                     with self.subTest(output=output):
@@ -60,7 +79,12 @@ class OutputPathTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve() / "docs"
             root.mkdir()
-            (root / "image.png").symlink_to(Path(directory) / "outside.png")
+            try:
+                (root / "image.png").symlink_to(Path(directory) / "outside.png")
+            except OSError as exc:
+                if getattr(exc, "winerror", None) == 1314:
+                    self.skipTest("Windows developer symlink privilege is unavailable")
+                raise
             for value in ("../outside.png", "image.png"):
                 with self.subTest(value=value):
                     with self.assertRaises(ValueError):
