@@ -7,6 +7,13 @@ Chọn đúng receiver và đối tượng đọc. Tài liệu mô tả quy trì
 | Unicore UM980/UM982 | [Markdown](Catalogue-Unicore-customer.md) | [PDF](Catalogue-Unicore-customer.pdf) |
 | u-blox, mục tiêu ZED-F9P tương thích | [Markdown](Catalogue-uBlox-customer.md) | [PDF](Catalogue-uBlox-customer.pdf) |
 
+## Tài liệu kỹ thuật nội bộ
+
+| Thiết bị | Bản Markdown | Bản PDF |
+| --- | --- | --- |
+| Unicore UM980/UM982 | [Markdown](Catalogue-Unicore-inside.md) | [PDF](Catalogue-Unicore-inside.pdf) |
+| u-blox, mục tiêu ZED-F9P tương thích | [Markdown](Catalogue-uBlox-inside.md) | [PDF](Catalogue-uBlox-inside.pdf) |
+
 Hướng dẫn gồm đấu dây, cấu hình mạng/CORS, fixed/survey/auto base, theo dõi trạng thái, danh mục ATG, bản tin receiver, xử lý sự cố và nghiệm thu. Chi tiết nội bộ về giao thức, quyền, lưu trữ và build không nằm trong bộ tài liệu vận hành.
 
 [Hướng dẫn tích hợp CORS](base-4g.md) là tài liệu vận hành bổ sung. Mật khẩu/token trong ví dụ đều là placeholder, không phải thông tin cấp cho thiết bị thực tế.

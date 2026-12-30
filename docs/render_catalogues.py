@@ -213,12 +213,20 @@ def _story(source, sheet):
     return story, lines[0].removeprefix("# ")
 
 
+def _catalogue_sources(root=None):
+    root = ROOT if root is None else Path(root)
+    sources = []
+    for pattern in ("Catalogue-*-customer.md", "Catalogue-*-inside.md"):
+        sources.extend(root.glob(pattern))
+    return sorted(set(sources))
+
+
 def render(source, output):
     output = _output_path(output)
     sheet = styles()
     story, title = _story(source, sheet)
 
-    label = "KHÁCH HÀNG"
+    label = "NỘI BỘ" if "-inside." in source.name else "KHÁCH HÀNG"
 
     def page(canvas, doc):
         canvas.saveState()
@@ -259,5 +267,5 @@ if __name__ == "__main__":
     font_dir = safe_path(args.font_dir) if args.font_dir else None
     fonts(font_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    for source in sorted(ROOT.glob("Catalogue-*-customer.md")):
+    for source in _catalogue_sources():
         render(source, output_dir / source.with_suffix(".pdf").name)
