@@ -14,7 +14,7 @@ namespace
     constexpr char OTA_GITHUB_CA_REFRESH_URL[] =
         "https://letsencrypt.org/certs/isrg-root-x2.pem";
     constexpr size_t OTA_REFRESHED_CA_BUFFER_SIZE = 2048;
-    constexpr uint8_t OTA_TLS_CONNECT_MAX_ATTEMPTS = 3;
+    constexpr uint8_t OTA_TLS_CONNECT_MAX_ATTEMPTS = 10;
 
     constexpr char OTA_GITHUB_CA_CERT[] = R"PEM(-----BEGIN CERTIFICATE-----
 MIICGzCCAaGgAwIBAgIQQdKd0XLq7qeAwSxs6S+HUjAKBggqhkjOPQQDAzBPMQsw
@@ -393,6 +393,14 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 
     bool downloadAndApplyFirmwareImpl(WiFiClient &client, const String &url)
     {
+        // Complete TLS before HTTPClient allocates its URL and request headers.
+        if (!client.connect("github.com", 443, static_cast<int32_t>(OTA_HTTP_TIMEOUT_MS)))
+        {
+            Serial.println("[OTA][ERROR] Cannot establish the GitHub TLS connection.");
+            return false;
+        }
+        client.setTimeout((OTA_HTTP_TIMEOUT_MS + 500U) / 1000U);
+
         HTTPClient http;
         int contentLength = 0;
         if (!beginFirmwareDownload(http, client, url, contentLength))
@@ -580,7 +588,8 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 
             if (attempt == OTA_TLS_CONNECT_MAX_ATTEMPTS)
             {
-                Serial.println("[OTA][ERROR] HTTPS connection failed after 3 attempts; cancelling OTA.");
+                Serial.printf("[OTA][ERROR] HTTPS connection failed after %u attempts; cancelling OTA.\n",
+                              OTA_TLS_CONNECT_MAX_ATTEMPTS);
                 return false;
             }
 
@@ -643,7 +652,8 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 
             if (attempt == OTA_TLS_CONNECT_MAX_ATTEMPTS)
             {
-                Serial.println("[OTA][ERROR] HTTPS connection failed after 3 attempts; cancelling OTA.");
+                Serial.printf("[OTA][ERROR] HTTPS connection failed after %u attempts; cancelling OTA.\n",
+                              OTA_TLS_CONNECT_MAX_ATTEMPTS);
                 return false;
             }
 
